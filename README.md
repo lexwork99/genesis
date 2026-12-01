@@ -1,8 +1,14 @@
 # Genesis
 
+[![genesis version](https://img.shields.io/pub/v/genesis?label=genesis&style=flat-square)](https://pub.dev/packages/genesis)
+[![genesis_generator version](https://img.shields.io/pub/v/genesis_generator?label=genesis_generator&style=flat-square)](https://pub.dev/packages/genesis_generator)
+[![Pub likes](https://img.shields.io/pub/likes/genesis)](https://pub.dev/packages/genesis)
+[![Test on multiple Dart SDKs](https://github.com/lexwork99/genesis/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/lexwork99/genesis/actions/workflows/test.yml)
+[![Runtime coverage](https://coveralls.io/repos/github/lexwork99/genesis/badge.svg?branch=main)](https://coveralls.io/github/lexwork99/genesis?branch=main)
+
 Genesis is a modular startup framework for Dart and Flutter. The name means
-“origin” or “beginning”. It reflects the framework's job of bringing an app's
-modules together and getting their services ready to use.
+“origin” or “beginning”. Genesis brings an app's modules together and gets
+their services ready to use.
 
 For mobile apps, Genesis draws on the way Docker Compose assembles backend
 services. Each Genesis container is a Dart package that bundles an SDK or
@@ -26,22 +32,21 @@ Genesis connects an asset reader to a catalog initializer. The app supplies
 an adapter for bundled titles. Another app can supply its own catalog source
 and reuse the same initializer.
 
-Billbook, a personal expense tracking and budgeting app for Android and iOS,
-uses Genesis in production to initialize its app modules.
-[Billbook website](https://billbook.net.cn/)
+[Billbook](https://billbook.net.cn/), a personal expense tracking and budgeting
+app for Android and iOS, uses Genesis in its production startup flow.
 
 | Package | Role | Minimum Dart SDK |
 | --- | --- | --- |
-| [`genesis`](genesis/) | Runtime, annotations, and Doctor CLI | 3.8 |
-| [`genesis_generator`](generator/) | Code generation and startup graph validation | 3.9 |
+| [`genesis`](https://pub.dev/packages/genesis) | Runtime, annotations, and Doctor CLI | 3.8 |
+| [`genesis_generator`](https://pub.dev/packages/genesis_generator) | Code generation and startup graph validation | 3.9 |
 
 ## Usage
 
 ### Install the runtime and generator
 
-Once both packages are available on pub.dev, add them to your application's
-`pubspec.yaml`. Use `dart pub get` or `flutter pub get` to resolve them. You can
-try the [repository example](#examples) from a checkout using the local packages.
+Add `genesis` as an application dependency. Add the generator and
+`build_runner` as development dependencies. This setup requires Dart 3.9 or
+later.
 
 ```yaml
 dependencies:
@@ -51,6 +56,9 @@ dev_dependencies:
   build_runner: ^2.7.1
   genesis_generator: ^2.0.0
 ```
+
+Run `dart pub get` in your app directory. For a Flutter app, run
+`flutter pub get` instead.
 
 For manual registration, install `genesis` alone and follow the
 [runtime guide](genesis/README.md).
@@ -103,8 +111,18 @@ Future<void> main() async {
 }
 ```
 
-Run `dart run bin/main.dart` to print `Hello from Genesis!`. Use
-`dart run genesis:doctor --check` to validate the generated startup graph.
+Run `dart run bin/main.dart` to print `Hello from Genesis!`. In a Flutter app,
+[initialize the Flutter binding and await Genesis before calling `runApp()`](docs/code-generation.md#flutter-integration).
+
+### Validate the startup graph
+
+Run Doctor after code generation. Use `--check` in CI and `--graph` to print
+Mermaid source for the task graph.
+
+```sh
+dart run genesis:doctor --check
+dart run genesis:doctor --graph
+```
 
 ## Examples
 
@@ -129,11 +147,16 @@ before analyzing the workspace.
 
 ```sh
 dart pub get
-(cd example && dart run build_runner build)
+(cd example && dart run build_runner build && dart run genesis:doctor --check)
 dart analyze
 (cd genesis && dart test)
 (cd generator && dart test)
 ```
+
+GitHub Actions runs both test suites on Dart 3.9.0 and the stable SDK. The
+coverage badge tracks runtime library coverage from stable SDK runs on `main`.
+It shows a percentage after [Coveralls](https://coveralls.io/github/lexwork99/genesis?branch=main)
+receives the first report for `main`.
 
 ## Publishing
 

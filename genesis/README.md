@@ -1,11 +1,21 @@
 # Genesis
 
-Genesis is a modular startup framework for Dart and Flutter. The name means
-“origin” or “beginning”. It reflects the framework's job of bringing an app's
-modules together and getting their services ready to use.
+[![genesis version](https://img.shields.io/pub/v/genesis?label=genesis&style=flat-square)](https://pub.dev/packages/genesis)
+[![genesis_generator version](https://img.shields.io/pub/v/genesis_generator?label=genesis_generator&style=flat-square)](https://pub.dev/packages/genesis_generator)
+[![Pub likes](https://img.shields.io/pub/likes/genesis)](https://pub.dev/packages/genesis)
+[![Test on multiple Dart SDKs](https://github.com/lexwork99/genesis/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/lexwork99/genesis/actions/workflows/test.yml)
+[![Runtime coverage](https://coveralls.io/repos/github/lexwork99/genesis/badge.svg?branch=main)](https://coveralls.io/github/lexwork99/genesis?branch=main)
 
-A Genesis container is a reusable Dart package that starts an SDK or feature
-in the Flutter app's process.
+Genesis is a modular startup framework for Dart and Flutter. The name means
+“origin” or “beginning”. Genesis brings an app's modules together and gets
+their services ready to use.
+
+Genesis applies the composition idea behind Docker Compose to mobile app
+startup. A Genesis container is a reusable Dart package that starts an SDK or
+feature in the app's process. The host app selects containers and supplies the
+configuration and adapters they need.
+
+## Why use Genesis containers?
 
 - **Reuse SDK startup across apps.** The container owns initialization. Each
   host app supplies its own options and adapters.
@@ -19,27 +29,87 @@ The [Flutter container example](https://github.com/lexwork99/genesis/blob/main/d
 shows how a host app connects an asset reader to a reusable catalog initializer.
 
 The runtime supports Android, iOS, macOS, Windows, Linux, Web, and OHOS with
-an OHOS-enabled SDK. It requires Dart 3.8 or later and runs on the Dart SDK
-without Flutter. The Doctor command runs on the Dart VM.
+an OHOS-enabled SDK. It runs on Dart 3.8 or later, including projects without
+Flutter. The Doctor command runs on the Dart VM.
 
-## Installation
-
-Once `genesis` is available on pub.dev, add it to your project.
-
-```sh
-dart pub add genesis
-```
-
-For a Flutter project, use `flutter pub add genesis`.
+[Billbook](https://billbook.net.cn/), a personal expense tracking and budgeting
+app for Android and iOS, uses Genesis in its production startup flow.
 
 ## Usage
 
-For annotation-based startup, add `genesis_generator` and `build_runner` as
-development dependencies. Follow the
-[quick start](https://github.com/lexwork99/genesis#usage) to define providers and
-tasks, generate `lib/genesis.g.dart`, and call `runGenesis()`.
+### Install the runtime and generator
+
+Add `genesis` as an application dependency. Add the generator and
+`build_runner` as development dependencies. This setup requires Dart 3.9 or
+later.
+
+```yaml
+dependencies:
+  genesis: ^2.0.0
+
+dev_dependencies:
+  build_runner: ^2.7.1
+  genesis_generator: ^2.0.0
+```
+
+Run `dart pub get` in your app directory. For a Flutter app, run
+`flutter pub get` instead.
+
+### Define and generate startup tasks
+
+In `lib/genesis.dart`, declare the provider and the task that consumes it.
+Genesis uses the `Greeting` parameter type to link and inject the value.
+
+```dart
+import 'package:genesis/genesis.dart';
+
+part 'genesis.g.dart';
+
+/// The message printed by the startup task.
+class Greeting {
+  const Greeting(this.message);
+
+  final String message;
+}
+
+@GenesisProvider()
+Greeting _greeting() => const Greeting('Hello from Genesis!');
+
+@GenesisTask(phase: GenesisTaskPhase.execution)
+void _start(Greeting greeting) {
+  print(greeting.message);
+}
+```
+
+From your application package, generate `lib/genesis.g.dart` and the startup
+graph that Doctor reads.
+
+```sh
+dart run build_runner build
+```
+
+Run `dart run build_runner watch` to regenerate as you edit.
+
+### Start the application
+
+From `bin/main.dart`, import the application's startup library and await the
+runner. Replace `genesis_example` with your application's package name.
+
+```dart
+import 'package:genesis_example/genesis.dart';
+
+Future<void> main() async {
+  await runGenesis();
+}
+```
+
+Run `dart run bin/main.dart` to print `Hello from Genesis!`. In a Flutter app,
+[initialize the Flutter binding and await Genesis before calling `runApp()`](https://github.com/lexwork99/genesis/blob/main/docs/code-generation.md#flutter-integration).
 
 ### Manual registration
+
+For application-managed startup, add the runtime alone with
+`dart pub add genesis` or `flutter pub add genesis`.
 
 Register providers and tasks with `genesisRegisterPackageTasks`, then call
 `genesisRunExecution` with the same package ID. Each task declares its typed
@@ -91,9 +161,19 @@ dart run genesis:doctor --graph
 See the [Doctor guide](https://github.com/lexwork99/genesis/blob/main/docs/doctor.md)
 for JSON output and workspace checks.
 
+## Examples
+
+| Example | What it shows |
+| --- | --- |
+| [Generated startup](https://github.com/lexwork99/genesis/tree/main/example) | A runnable Dart app with annotated tasks and Doctor. |
+| [Manual registration](https://github.com/lexwork99/genesis/blob/main/genesis/example/main.dart) | A provider, an init task, and an execution task wired by type. |
+| [Flutter containers](https://github.com/lexwork99/genesis/blob/main/docs/flutter-containers.md#example-workspace) | A host app, a reusable SDK, and separate startup containers. |
+
 ## Documentation
 
-- [Runtime API reference](https://pub.dev/documentation/genesis/latest/) is available after publication.
+- [GitHub repository](https://github.com/lexwork99/genesis) contains the source code and contribution instructions.
+- [Runtime API reference](https://pub.dev/documentation/genesis/latest/) documents runtime annotations and startup APIs.
+- [Code generation guide](https://github.com/lexwork99/genesis/blob/main/docs/code-generation.md) covers typed providers, phases, and multi-package startup.
 - [Flutter container guide](https://github.com/lexwork99/genesis/blob/main/docs/flutter-containers.md) shows how a Flutter app composes reusable startup packages.
 - [Design notes](https://github.com/lexwork99/genesis/blob/main/DESIGN.md) explain planning, scheduling, and platform detection.
 - [Repository development guide](https://github.com/lexwork99/genesis#development) covers the workspace and tests.

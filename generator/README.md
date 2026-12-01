@@ -1,13 +1,19 @@
 # genesis_generator
 
+[![genesis version](https://img.shields.io/pub/v/genesis?label=genesis&style=flat-square)](https://pub.dev/packages/genesis)
+[![genesis_generator version](https://img.shields.io/pub/v/genesis_generator?label=genesis_generator&style=flat-square)](https://pub.dev/packages/genesis_generator)
+[![Pub likes](https://img.shields.io/pub/likes/genesis_generator)](https://pub.dev/packages/genesis_generator)
+[![Test on multiple Dart SDKs](https://github.com/lexwork99/genesis/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/lexwork99/genesis/actions/workflows/test.yml)
+[![Runtime coverage](https://coveralls.io/repos/github/lexwork99/genesis/badge.svg?branch=main)](https://coveralls.io/github/lexwork99/genesis?branch=main)
+
 Generates typed startup registrations and diagnostic graphs for
 [Genesis](https://github.com/lexwork99/genesis).
 Use Dart 3.9 or later to run the generator.
 
 ## Installation
 
-Once both packages are available on pub.dev, add these dependencies to your
-application.
+Add the [Genesis runtime](https://pub.dev/packages/genesis) to your application
+and add the generator and `build_runner` as development dependencies.
 
 ```yaml
 dependencies:
@@ -18,23 +24,68 @@ dev_dependencies:
   genesis_generator: ^2.0.0
 ```
 
+Run `dart pub get` in your app directory. For a Flutter app, run
+`flutter pub get` instead.
+
 ## Usage
 
-Define startup functions in `lib/genesis.dart` with `@GenesisTask` and
-`@GenesisProvider`. Include `part 'genesis.g.dart';` in that library.
-From the application's package directory, generate the startup code.
+### Define and generate startup tasks
+
+In `lib/genesis.dart`, declare typed providers and annotated startup tasks.
+The generator uses each task parameter's type to find the value it needs.
+
+```dart
+import 'package:genesis/genesis.dart';
+
+part 'genesis.g.dart';
+
+/// The message printed by the startup task.
+class Greeting {
+  const Greeting(this.message);
+
+  final String message;
+}
+
+@GenesisProvider()
+Greeting _greeting() => const Greeting('Hello from Genesis!');
+
+@GenesisTask(phase: GenesisTaskPhase.execution)
+void _start(Greeting greeting) {
+  print(greeting.message);
+}
+```
+
+Generate from the application package directory.
 
 ```sh
 dart run build_runner build
 ```
 
-Import the application's `genesis.dart` and call `await runGenesis()` from the
-entry point. The [quick start](https://github.com/lexwork99/genesis#usage) shows
-both files. The [runnable example](https://github.com/lexwork99/genesis/tree/main/example)
-uses the workspace packages from a checkout.
+Use `dart run build_runner watch` to regenerate as you edit. The builder writes
+`lib/genesis.g.dart` and `.dart_tool/genesis_graph.json`.
 
-The builder writes `lib/genesis.g.dart` for startup and
-`.dart_tool/genesis_graph.json` for `genesis:doctor`.
+### Run and validate startup
+
+In `bin/main.dart`, import the application's startup library and await
+`runGenesis()`. Replace `genesis_example` with your application's package name.
+
+```dart
+import 'package:genesis_example/genesis.dart';
+
+Future<void> main() async {
+  await runGenesis();
+}
+```
+
+Run the application and validate its startup graph from the same package.
+
+```sh
+dart run bin/main.dart
+dart run genesis:doctor --check
+```
+
+See the [runnable example](https://github.com/lexwork99/genesis/tree/main/example)
+for the workspace setup, annotated tasks, and application entry point.
 
 ## Generated registrations
 
@@ -65,4 +116,5 @@ resulting graph to check for missing dependencies.
 - [Code generation guide](https://github.com/lexwork99/genesis/blob/main/docs/code-generation.md) covers Flutter and multi-package integration.
 - [Flutter container guide](https://github.com/lexwork99/genesis/blob/main/docs/flutter-containers.md) shows generation across an app and its reusable containers.
 - [Doctor guide](https://github.com/lexwork99/genesis/blob/main/docs/doctor.md) covers graph checks and diagrams.
-- [Generator API reference](https://pub.dev/documentation/genesis_generator/latest/) is available after publication.
+- [Generator API reference](https://pub.dev/documentation/genesis_generator/latest/) documents the builders.
+- [GitHub repository](https://github.com/lexwork99/genesis) contains the source code and contribution instructions.

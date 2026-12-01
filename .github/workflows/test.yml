@@ -1,0 +1,62 @@
+name: Test on multiple Dart SDKs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Dart ${{ matrix.sdk }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: ['3.9.0', stable]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: ${{ matrix.sdk }}
+
+      - name: Install workspace dependencies
+        run: dart pub get
+
+      - name: Generate and validate the example
+        working-directory: example
+        run: |
+          dart run build_runner build
+          dart run bin/main.dart
+          dart run genesis:doctor --check
+
+      - name: Analyze workspace
+        run: dart analyze
+
+      - name: Test the runtime
+        working-directory: genesis
+        run: dart test --coverage=../.dart_tool/runtime_coverage
+
+      - name: Test the generator
+        working-directory: generator
+        run: dart test
+
+      - name: Format runtime coverage as LCOV
+        if: matrix.sdk == 'stable' && github.event_name == 'push'
+        run: >-
+          dart run coverage:format_coverage --lcov --check-ignore
+          --in=.dart_tool/runtime_coverage --out=.dart_tool/runtime.lcov
+          --report-on=genesis/lib --base-directory=.
+
+      - name: Report runtime coverage to Coveralls
+        if: matrix.sdk == 'stable' && github.event_name == 'push' && github.repository == 'lexwork99/genesis'
+        uses: coverallsapp/github-action@v2
+        with:
+          format: lcov
+          file: .dart_tool/runtime.lcov
+          fail-on-error: false
