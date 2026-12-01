@@ -1,6 +1,6 @@
 # Genesis 设计
 
-接入方式见 [README.md](README.md)。
+手动注册见 [运行时文档](genesis/README.md)，注解生成见 [示例项目](example/)，诊断命令见 [Doctor 指南](docs/doctor.md)。
 
 Genesis 用 Dart 类型表达跨 package 的启动依赖，以阶段屏障控制任务可以执行的
 时机。运行期业务服务由宿主应用和各 package 自己持有。

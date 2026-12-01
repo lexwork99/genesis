@@ -3,7 +3,8 @@
 .packages
 pubspec.lock
 build/
-doc/api/
+**/doc/api/
+/example/lib/genesis.g.dart
 
 # Local development files
 .DS_Store

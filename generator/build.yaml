@@ -1,0 +1,16 @@
+builders:
+  genesis_builder:
+    import: "package:genesis_generator/genesis_generator.dart"
+    builder_factories: ["genesisBuilder"]
+    build_extensions:
+      "lib/genesis.dart": ["lib/genesis.genesis.g.part"]
+    auto_apply: dependents
+    build_to: cache
+    applies_builders: ["source_gen:combining_builder"]
+  genesis_graph_builder:
+    import: "package:genesis_generator/genesis_generator.dart"
+    builder_factories: ["genesisGraphBuilder"]
+    build_extensions:
+      "lib/genesis.dart": [".dart_tool/genesis_graph.json"]
+    auto_apply: dependents
+    build_to: source

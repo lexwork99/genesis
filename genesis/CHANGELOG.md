@@ -1,4 +1,4 @@
-## 0.0.1
+## 2.0.0
 
 - Initial public release of the Genesis startup runtime and annotation API.
 - Plan and run startup tasks with typed dependencies across configure, init,

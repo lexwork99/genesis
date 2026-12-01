@@ -1,0 +1,75 @@
+# Code generation
+
+Start with the [quick start](../README.md#usage) or the
+[runnable example](../example/). Declare startup functions in `lib/genesis.dart`
+and include `part 'genesis.g.dart';`. Run `dart run build_runner build` from the
+package directory to generate the Dart part and `.dart_tool/genesis_graph.json`.
+
+## Providers and tasks
+
+A `@GenesisProvider()` function returns a value keyed by its Dart type. The
+runtime constructs the value on first use. Set `eager: true` to construct it
+before tasks run. Eager providers can depend on other providers.
+
+`@GenesisProvider()` and `@GenesisTask()` functions can take required positional
+parameters. Genesis resolves each parameter by type from a provider or a task
+output. A task's non-void return value becomes a typed output. Use `requires`
+for an ordering dependency without a parameter and `provides` for a readiness
+token without a return value.
+
+## Startup phases
+
+| Phase | Generated runner | Typical use |
+| --- | --- | --- |
+| `configure` | `runGenesisConfigure()` | Configure clients and wire adapters. |
+| `init` | `runGenesisInit()` | Initialize shared services and storage. |
+| `execution` | `runGenesisExecution()` | Start application workflows. |
+
+Each runner waits for its prerequisite phases. `runGenesis()` runs all three.
+Within each phase, tasks can run concurrently as their dependencies become
+ready. Use `GenesisCondition` to select platforms and build modes. A task's
+required types must be available whenever its condition matches.
+
+## Flutter integration
+
+Use `flutter pub get` to resolve your app's dependencies and
+`dart run build_runner build` to generate the runner. From `lib/main.dart`,
+initialize the Flutter binding before running startup tasks that use plugins.
+For an app that waits for startup before displaying the first screen, call
+`runApp` after `runGenesis()` completes. In this snippet, `MyApp` is the widget
+defined in your application.
+
+```dart
+import 'package:flutter/widgets.dart';
+
+import 'genesis.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await runGenesis();
+  runApp(const MyApp());
+}
+```
+
+Use conditional imports for platform-specific code when targeting Web. A
+`GenesisCondition` filters task execution after the app has compiled.
+
+For a multi-package Flutter app, see the
+[Flutter container guide](flutter-containers.md) for SDK boundaries, app-owned
+options, and phase entry points.
+
+## Multi-package startup
+
+For each package that declares Genesis providers or tasks, generate its own
+`lib/genesis.g.dart`. In the consuming package's `lib/genesis.dart`, import
+`package:<dependency>/genesis.dart` for each direct Genesis dependency declared
+in `pubspec.yaml`. Keep the generated bootstrap function in scope without an
+import prefix. For example, an import for `feature` can use
+`show bootstrapGenesisForFeature` plus any types the consuming package uses.
+The generated runner calls those bootstrap functions when the application starts.
+
+Generation checks for duplicate type sources, provider cycles, and invalid
+phase dependencies across the reachable packages. It evaluates each platform
+and build mode separately. After generating each package, run
+[Doctor in workspace mode](doctor.md#workspace-checks) to check the reachable
+graph for issues such as missing dependencies.
