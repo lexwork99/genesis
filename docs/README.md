@@ -12,12 +12,7 @@
 After publication, see the [runtime API reference](https://pub.dev/documentation/genesis/latest/)
 and the [generator API reference](https://pub.dev/documentation/genesis_generator/latest/).
 
-To generate the API reference from the checkout, run the following commands from
-the repository root after `dart pub get`.
+## Repository maintenance
 
-```sh
-(cd genesis && dart doc)
-(cd generator && dart doc)
-```
-
-Open `doc/api/index.html` inside the package you documented.
+See the [maintenance guide](maintenance.md) for workspace setup, tests, API
+documentation generation, and package releases.

@@ -2,7 +2,7 @@ name: genesis
 description: >-
   A Dart startup orchestration runtime for Dart and Flutter applications, with
   typed dependencies, staged initialization, and startup graph diagnostics.
-version: 2.0.0
+version: 2.0.1
 homepage: https://github.com/lexwork99/genesis
 repository: https://github.com/lexwork99/genesis
 issue_tracker: https://github.com/lexwork99/genesis/issues

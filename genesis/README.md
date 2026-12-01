@@ -25,15 +25,109 @@ configuration and adapters they need.
 - **Check startup in CI.** Doctor can check for missing dependencies across
   packages and export a Mermaid graph of startup tasks and their dependencies.
 
-The [Flutter container example](https://github.com/lexwork99/genesis/blob/main/docs/flutter-containers.md#example-workspace)
-shows how a host app connects an asset reader to a reusable catalog initializer.
-
 The runtime supports Android, iOS, macOS, Windows, Linux, Web, and OHOS with
 an OHOS-enabled SDK. It runs on Dart 3.8 or later, including projects without
 Flutter. The Doctor command runs on the Dart VM.
 
 [Billbook](https://billbook.net.cn/), a personal expense tracking and budgeting
 app for Android and iOS, uses Genesis in its production startup flow.
+
+## Before and after Genesis
+
+These Flutter examples use generic task names to illustrate the startup
+structure used by Billbook.
+
+### Before Genesis
+
+`main.dart` calls each initializer and wires the dependencies by hand.
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final settings = await openLocalSettings();
+  final api = await createApiClient(settings);
+  await loadFeatureFlags(api);
+  await initializeMonitoring();
+  await initializeSignIn(api);
+  await initializePayments();
+  await initializePush();
+  await startAppServices();
+
+  runApp(const MyApp());
+}
+```
+
+### With Genesis
+
+When all startup tasks can run at launch, `main.dart` has one startup call.
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await runGenesis();
+  runApp(const MyApp());
+}
+```
+
+`lib/genesis.dart` selects the container packages and includes app-specific
+configuration and tasks by feature. Each container owns its initialization
+logic and can be reused by another app.
+
+```text
+app/lib/
+├── main.dart
+├── genesis.dart
+├── genesis.g.dart             # generated
+└── genesis/
+    ├── feature_flags.dart
+    └── app_services.dart
+packages/
+├── settings_container/
+├── api_container/
+├── monitoring_container/
+├── sign_in_container/
+├── payments_container/
+└── push_container/
+```
+
+`runGenesis()` runs `configure`, `init`, and `execution`. Genesis resolves
+dependencies across packages. For example, the API client can consume local
+settings, and the feature flags task can consume the API client. Independent
+tasks in the same phase can run together.
+
+### When startup requires privacy consent
+
+Keep `configure` limited to work the app can do before consent, such as
+loading local settings for the app shell. Place SDK initialization that requires
+consent in `init` and workflows that depend on it in `execution`.
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await bootstrapWithConsent();
+  runApp(const MyApp());
+}
+
+Future<void> bootstrapWithConsent() async {
+  final hasConsent = await PrivacyConsent.isGranted();
+  await runGenesisConfigure();
+
+  if (hasConsent) {
+    await runGenesisExecution();
+  } else {
+    await PrivacyConsent.runWhenGranted(runGenesisExecution);
+  }
+}
+```
+
+`PrivacyConsent` represents the app's consent flow. `runWhenGranted()`
+registers the callback and returns while consent is pending, so the shell can
+render. Once the user agrees, the callback runs `init` and `execution`, reusing
+the completed `configure` work. With saved consent, those phases run before
+`runApp()`.
+
+See the [Flutter container guide](https://github.com/lexwork99/genesis/blob/main/docs/flutter-containers.md) for a complete workspace example.
 
 ## Usage
 
@@ -45,11 +139,11 @@ later.
 
 ```yaml
 dependencies:
-  genesis: ^2.0.0
+  genesis: ^2.0.1
 
 dev_dependencies:
   build_runner: ^2.7.1
-  genesis_generator: ^2.0.0
+  genesis_generator: ^2.0.1
 ```
 
 Run `dart pub get` in your app directory. For a Flutter app, run
@@ -176,4 +270,4 @@ for JSON output and workspace checks.
 - [Code generation guide](https://github.com/lexwork99/genesis/blob/main/docs/code-generation.md) covers typed providers, phases, and multi-package startup.
 - [Flutter container guide](https://github.com/lexwork99/genesis/blob/main/docs/flutter-containers.md) shows how a Flutter app composes reusable startup packages.
 - [Design notes](https://github.com/lexwork99/genesis/blob/main/DESIGN.md) explain planning, scheduling, and platform detection.
-- [Repository development guide](https://github.com/lexwork99/genesis#development) covers the workspace and tests.
+- [Repository development guide](https://github.com/lexwork99/genesis/blob/main/docs/maintenance.md#development) covers the workspace and tests.

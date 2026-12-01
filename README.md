@@ -27,11 +27,6 @@ feature's startup logic and runs inside the app's process.
   invalid phase dependencies. [Doctor](docs/doctor.md) can check for missing
   dependencies across packages and export a Mermaid graph.
 
-In the [Flutter container example](docs/flutter-containers.md#example-workspace),
-Genesis connects an asset reader to a catalog initializer. The app supplies
-an adapter for bundled titles. Another app can supply its own catalog source
-and reuse the same initializer.
-
 [Billbook](https://billbook.net.cn/), a personal expense tracking and budgeting
 app for Android and iOS, uses Genesis in its production startup flow.
 
@@ -39,6 +34,103 @@ app for Android and iOS, uses Genesis in its production startup flow.
 | --- | --- | --- |
 | [`genesis`](https://pub.dev/packages/genesis) | Runtime, annotations, and Doctor CLI | 3.8 |
 | [`genesis_generator`](https://pub.dev/packages/genesis_generator) | Code generation and startup graph validation | 3.9 |
+
+## Before and after Genesis
+
+These Flutter examples use generic task names to illustrate the startup
+structure used by Billbook.
+
+### Before Genesis
+
+`main.dart` calls each initializer and wires the dependencies by hand.
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final settings = await openLocalSettings();
+  final api = await createApiClient(settings);
+  await loadFeatureFlags(api);
+  await initializeMonitoring();
+  await initializeSignIn(api);
+  await initializePayments();
+  await initializePush();
+  await startAppServices();
+
+  runApp(const MyApp());
+}
+```
+
+### With Genesis
+
+When all startup tasks can run at launch, `main.dart` has one startup call.
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await runGenesis();
+  runApp(const MyApp());
+}
+```
+
+`lib/genesis.dart` selects the container packages and includes app-specific
+configuration and tasks by feature. Each container owns its initialization
+logic and can be reused by another app.
+
+```text
+app/lib/
+├── main.dart
+├── genesis.dart
+├── genesis.g.dart             # generated
+└── genesis/
+    ├── feature_flags.dart
+    └── app_services.dart
+packages/
+├── settings_container/
+├── api_container/
+├── monitoring_container/
+├── sign_in_container/
+├── payments_container/
+└── push_container/
+```
+
+`runGenesis()` runs `configure`, `init`, and `execution`. Genesis resolves
+dependencies across packages. For example, the API client can consume local
+settings, and the feature flags task can consume the API client. Independent
+tasks in the same phase can run together.
+
+### When startup requires privacy consent
+
+Keep `configure` limited to work the app can do before consent, such as
+loading local settings for the app shell. Place SDK initialization that requires
+consent in `init` and workflows that depend on it in `execution`.
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await bootstrapWithConsent();
+  runApp(const MyApp());
+}
+
+Future<void> bootstrapWithConsent() async {
+  final hasConsent = await PrivacyConsent.isGranted();
+  await runGenesisConfigure();
+
+  if (hasConsent) {
+    await runGenesisExecution();
+  } else {
+    await PrivacyConsent.runWhenGranted(runGenesisExecution);
+  }
+}
+```
+
+`PrivacyConsent` represents the app's consent flow. `runWhenGranted()`
+registers the callback and returns while consent is pending, so the shell can
+render. Once the user agrees, the callback runs `init` and `execution`, reusing
+the completed `configure` work. With saved consent, those phases run before
+`runApp()`.
+
+See the [Flutter container guide](docs/flutter-containers.md) for a complete workspace example.
 
 ## Usage
 
@@ -50,11 +142,11 @@ later.
 
 ```yaml
 dependencies:
-  genesis: ^2.0.0
+  genesis: ^2.0.1
 
 dev_dependencies:
   build_runner: ^2.7.1
-  genesis_generator: ^2.0.0
+  genesis_generator: ^2.0.1
 ```
 
 Run `dart pub get` in your app directory. For a Flutter app, run
@@ -138,54 +230,4 @@ dart run genesis:doctor --graph
 - [Flutter container guide](docs/flutter-containers.md) shows how to compose reusable startup packages and deliver initialized services to the app.
 - [Doctor guide](docs/doctor.md) covers graph validation, JSON output, and Mermaid diagrams.
 - [Design notes](DESIGN.md) cover scheduling and diagnostics in Chinese.
-- [API reference](docs/README.md#api-reference) links to the package API docs and shows how to generate them locally.
-
-## Development
-
-From the repository root, use Dart 3.9 or later. Generate the example's code
-before analyzing the workspace.
-
-```sh
-dart pub get
-(cd example && dart run build_runner build && dart run genesis:doctor --check)
-dart analyze
-(cd genesis && dart test)
-(cd generator && dart test)
-```
-
-GitHub Actions runs both test suites on Dart 3.9.0 and the stable SDK. The
-coverage badge tracks runtime library coverage from stable SDK runs on `main`.
-It shows a percentage after [Coveralls](https://coveralls.io/github/lexwork99/genesis?branch=main)
-receives the first report for `main`.
-
-## Publishing
-
-The root `pubspec.yaml` defines `genesis_workspace` with `publish_to: none`.
-Running `dart pub publish --dry-run` at the repository root validates that
-workspace pubspec and reports missing release metadata. Use `-C` to select
-one of the two release packages.
-
-### Validate both packages
-
-Run these commands from the repository root. Each command validates one
-package and lists the files it would upload.
-
-```sh
-dart pub -C genesis publish --dry-run
-dart pub -C generator publish --dry-run
-```
-
-### Publish in dependency order
-
-Publish the runtime first.
-
-```sh
-dart pub -C genesis publish
-```
-
-Wait for the runtime version allowed by `generator/pubspec.yaml` to become
-available on pub.dev, then publish the generator.
-
-```sh
-dart pub -C generator publish
-```
+- [API reference](docs/README.md#api-reference) links to the API docs for both packages.

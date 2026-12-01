@@ -1,3 +1,7 @@
+## 2.0.1
+
+- Release alongside `genesis` 2.0.1 and require `genesis: ^2.0.1`.
+
 ## 2.0.0
 
 - Generate typed startup registrations from `@GenesisTask` and

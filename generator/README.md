@@ -17,11 +17,11 @@ and add the generator and `build_runner` as development dependencies.
 
 ```yaml
 dependencies:
-  genesis: ^2.0.0
+  genesis: ^2.0.1
 
 dev_dependencies:
   build_runner: ^2.7.1
-  genesis_generator: ^2.0.0
+  genesis_generator: ^2.0.1
 ```
 
 Run `dart pub get` in your app directory. For a Flutter app, run
