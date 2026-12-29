@@ -141,6 +141,7 @@ Future<GenesisRunReport> genesisRunConfigure({
 }) async {
   final startedAt = DateTime.now();
   environment ??= GenesisRuntimeEnvironment.current();
+  _activeRunEnvironment = environment;
   _startStartupStopwatchIfNeeded(packageId: packageId);
   final packageIds = _collectReachablePackageIds(packageId: packageId);
   _assertReachablePackagesRegistered(
@@ -175,6 +176,7 @@ Future<GenesisRunReport> genesisRunExecution({
 }) async {
   final startedAt = DateTime.now();
   environment ??= GenesisRuntimeEnvironment.current();
+  _activeRunEnvironment = environment;
   _startStartupStopwatchIfNeeded(packageId: packageId);
   final configure = await genesisRunConfigure(
     packageId: packageId,
@@ -208,6 +210,7 @@ Future<GenesisRunReport> genesisRunInit({
 }) async {
   final startedAt = DateTime.now();
   environment ??= GenesisRuntimeEnvironment.current();
+  _activeRunEnvironment = environment;
   _startStartupStopwatchIfNeeded(packageId: packageId);
   final configure = await genesisRunConfigure(
     packageId: packageId,

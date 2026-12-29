@@ -1,3 +1,13 @@
+## 2.3.0
+
+- Track the active run `environment` passed to `genesisRunConfigure`,
+  `genesisRunInit`, and `genesisRunExecution` so lazy `@GenesisProvider`
+  factories calling `GenesisRuntimeEnvironment.current()` observe the run's
+  platform and build mode even when materialized after the phase completes.
+- Add `GenesisRuntimeEnvironment.debugOverride` for isolated tests. Both the
+  active run environment and `debugOverride` are cleared by
+  `genesisResetForTest()`.
+
 ## 2.2.0
 
 - Support async on-demand `@GenesisProvider` factories returning `Future<T>`

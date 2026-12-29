@@ -19,7 +19,9 @@ String _renderGenesisFile({
     )
     ..writeln()
     ..writeln('// GENERATED CODE - DO NOT MODIFY BY HAND')
-    ..writeln('// ignore_for_file: unnecessary_lambdas, unused_element')
+    ..writeln(
+      '// ignore_for_file: non_constant_identifier_names, unnecessary_lambdas, unused_element',
+    )
     ..writeln()
     ..writeln('const _genesisPackageId = ${_stringLiteral(packageId)};')
     ..writeln(

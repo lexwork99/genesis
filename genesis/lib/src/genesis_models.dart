@@ -11,12 +11,22 @@ class GenesisRuntimeEnvironment {
     required this.buildMode,
   });
 
-  /// Detects the current platform and build mode.
+  /// Optional runtime environment override for tests.
+  ///
+  /// Takes precedence over the active startup run's environment and host
+  /// platform detection. Automatically cleared by [genesisResetForTest].
+  static GenesisRuntimeEnvironment? debugOverride;
+
+  /// Returns the active runtime environment: [debugOverride], the environment
+  /// passed to the most recent startup run before [genesisResetForTest], or
+  /// the detected host platform and build mode.
   factory GenesisRuntimeEnvironment.current() {
-    return GenesisRuntimeEnvironment(
-      platform: _currentPlatform(),
-      buildMode: _currentBuildMode,
-    );
+    return debugOverride ??
+        _activeRunEnvironment ??
+        GenesisRuntimeEnvironment(
+          platform: _currentPlatform(),
+          buildMode: _currentBuildMode,
+        );
   }
 
   final GenesisPlatform platform;

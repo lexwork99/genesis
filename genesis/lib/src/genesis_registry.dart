@@ -25,6 +25,7 @@ final Object _asyncResolvingStackKey = Object();
 
 bool _providerRegistryFrozen = false;
 GenesisIdleWaiter? _idleWaiter;
+GenesisRuntimeEnvironment? _activeRunEnvironment;
 int _runtimeGeneration = 0;
 int _providerGeneration = 0;
 
@@ -282,6 +283,8 @@ void genesisRegisterTaskOutput<T extends Object>(T value, {Type? type}) {
 Future<void> genesisResetForTest() async {
   _runtimeGeneration++;
   _idleWaiter = null;
+  _activeRunEnvironment = null;
+  GenesisRuntimeEnvironment.debugOverride = null;
   await genesisDisposeProviderInstances();
   _packageTasks.clear();
   _packageProviders.clear();

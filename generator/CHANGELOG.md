@@ -1,3 +1,9 @@
+## 2.3.0
+
+- Release alongside `genesis` 2.3.0 and require `genesis: ^2.3.0`.
+- Add `non_constant_identifier_names` to generated `ignore_for_file` headers so
+  private `@GenesisProvider` return types produce zero analyzer warnings.
+
 ## 2.2.0
 
 - Release alongside `genesis` 2.2.0 and require `genesis: ^2.2.0`.
