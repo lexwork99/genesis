@@ -435,6 +435,199 @@ void main() {
       await completed.future.timeout(const Duration(seconds: 1));
     });
 
+    test(
+      'waits for configured idle waiter after execution returns without affecting deferred tasks',
+      () async {
+        final waiterEntered = Completer<void>();
+        final releaseWaiter = Completer<void>();
+        final idleRan = Completer<void>();
+        final deferredRan = Completer<void>();
+        final events = <String>[];
+
+        genesisConfigureIdleWaiter(() async {
+          events.add('waiter:start');
+          if (!waiterEntered.isCompleted) {
+            waiterEntered.complete();
+          }
+          await releaseWaiter.future;
+          events.add('waiter:end');
+        });
+
+        genesisRegisterPackageTasks(
+          packageId: 'app',
+          tasks: <GenesisTaskDescriptor>[
+            GenesisTaskDescriptor.execution(
+              id: 'app::execution::idle',
+              packageId: 'app',
+              methodName: '_idle',
+              schedule: const GenesisTaskSchedule.idle(),
+              run: () async {
+                events.add('idle');
+                idleRan.complete();
+                return null;
+              },
+            ),
+            GenesisTaskDescriptor.execution(
+              id: 'app::execution::deferred',
+              packageId: 'app',
+              methodName: '_deferred',
+              schedule: const GenesisTaskSchedule.deferred(),
+              run: () async {
+                events.add('deferred');
+                deferredRan.complete();
+                return null;
+              },
+            ),
+          ],
+        );
+
+        await genesisRunExecution(packageId: 'app');
+        events.add('after:execution');
+
+        await waiterEntered.future.timeout(const Duration(seconds: 1));
+        await deferredRan.future.timeout(const Duration(seconds: 1));
+        expect(idleRan.isCompleted, isFalse);
+        expect(
+          events.indexOf('after:execution'),
+          lessThan(events.indexOf('waiter:start')),
+        );
+
+        releaseWaiter.complete();
+        await idleRan.future.timeout(const Duration(seconds: 1));
+        expect(events.indexOf('waiter:end'), lessThan(events.indexOf('idle')));
+      },
+    );
+
+    test(
+      'clears custom idle waiter on null or reset and cancels stale pending tasks',
+      () async {
+        final waiterEntered = Completer<void>();
+        final releaseWaiter = Completer<void>();
+        var staleRuns = 0;
+
+        genesisConfigureIdleWaiter(() async {
+          if (!waiterEntered.isCompleted) {
+            waiterEntered.complete();
+          }
+          await releaseWaiter.future;
+        });
+
+        genesisRegisterPackageTasks(
+          packageId: 'app',
+          tasks: <GenesisTaskDescriptor>[
+            GenesisTaskDescriptor.execution(
+              id: 'app::execution::stale',
+              packageId: 'app',
+              methodName: '_stale',
+              schedule: const GenesisTaskSchedule.idle(),
+              run: () async {
+                staleRuns++;
+                return null;
+              },
+            ),
+          ],
+        );
+
+        await genesisRunExecution(packageId: 'app');
+        await waiterEntered.future.timeout(const Duration(seconds: 1));
+
+        await genesisResetForTest();
+        releaseWaiter.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(staleRuns, 0);
+
+        // After reset, default Dart event-loop idle scheduling applies.
+        final freshRan = Completer<void>();
+        genesisRegisterPackageTasks(
+          packageId: 'app',
+          tasks: <GenesisTaskDescriptor>[
+            GenesisTaskDescriptor.execution(
+              id: 'app::execution::fresh',
+              packageId: 'app',
+              methodName: '_fresh',
+              schedule: const GenesisTaskSchedule.idle(),
+              run: () async {
+                freshRan.complete();
+                return null;
+              },
+            ),
+          ],
+        );
+
+        await genesisRunExecution(packageId: 'app');
+        await freshRan.future.timeout(const Duration(seconds: 1));
+
+        // Explicit null also restores default behavior.
+        await genesisResetForTest();
+        var customCalls = 0;
+        genesisConfigureIdleWaiter(() {
+          customCalls++;
+        });
+        genesisConfigureIdleWaiter(null);
+        final restoredRan = Completer<void>();
+        genesisRegisterPackageTasks(
+          packageId: 'app',
+          tasks: <GenesisTaskDescriptor>[
+            GenesisTaskDescriptor.execution(
+              id: 'app::execution::restored',
+              packageId: 'app',
+              methodName: '_restored',
+              schedule: const GenesisTaskSchedule.idle(),
+              run: () async {
+                restoredRan.complete();
+                return null;
+              },
+            ),
+          ],
+        );
+        await genesisRunExecution(packageId: 'app');
+        await restoredRan.future.timeout(const Duration(seconds: 1));
+        expect(customCalls, 0);
+      },
+    );
+
+    test('logs custom idle waiter failure without failing startup', () async {
+      final previousRootLevel = Logger.root.level;
+      Logger.root.level = Level.ALL;
+      final failedLog = Completer<LogRecord>();
+      final subscription = Logger.root.onRecord.listen((record) {
+        if (record.message.contains('Genesis scheduled task') &&
+            record.message.contains('FAILED') &&
+            !failedLog.isCompleted) {
+          failedLog.complete(record);
+        }
+      });
+      addTearDown(() async {
+        await subscription.cancel();
+        Logger.root.level = previousRootLevel;
+      });
+
+      var ran = false;
+      genesisConfigureIdleWaiter(() async => throw StateError('waiter boom'));
+      genesisRegisterPackageTasks(
+        packageId: 'app',
+        tasks: <GenesisTaskDescriptor>[
+          GenesisTaskDescriptor.execution(
+            id: 'app::execution::idle',
+            packageId: 'app',
+            methodName: '_idle',
+            schedule: const GenesisTaskSchedule.idle(),
+            run: () async {
+              ran = true;
+              return null;
+            },
+          ),
+        ],
+      );
+
+      await genesisRunExecution(packageId: 'app');
+
+      final record = await failedLog.future.timeout(const Duration(seconds: 1));
+      expect(record.level, Level.SEVERE);
+      expect(record.message, contains(':app:execution:_idle FAILED after '));
+      expect(ran, isFalse);
+    });
+
     test('does not schedule deferred task more than once', () async {
       var runCount = 0;
       final completed = Completer<void>();

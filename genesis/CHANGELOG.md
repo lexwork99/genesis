@@ -1,3 +1,11 @@
+## 2.1.0
+
+- Add `genesisConfigureIdleWaiter` and `GenesisIdleWaiter` so runtimes such as
+  Flutter can defer `GenesisTaskSchedule.idle()` tasks until after the first
+  frame renders while keeping `genesis` pure Dart.
+- Cancel pending scheduled tasks from previous runs and reset the configured
+  idle waiter during `genesisResetForTest()`.
+
 ## 2.0.1
 
 - Compare manual Flutter startup with container-based startup through

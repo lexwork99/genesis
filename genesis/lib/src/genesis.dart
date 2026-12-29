@@ -16,5 +16,6 @@ part 'genesis_planner.dart';
 typedef GenesisTaskRunner = Future<Object?> Function();
 typedef GenesisProviderRegistrar = void Function();
 typedef GenesisProviderFactory<T extends Object> = T Function();
+typedef GenesisIdleWaiter = FutureOr<void> Function();
 
 enum _GenesisPhase { configure, init, execution }

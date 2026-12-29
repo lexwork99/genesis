@@ -139,11 +139,11 @@ later.
 
 ```yaml
 dependencies:
-  genesis: ^2.0.1
+  genesis: ^2.1.0
 
 dev_dependencies:
   build_runner: ^2.7.1
-  genesis_generator: ^2.0.1
+  genesis_generator: ^2.1.0
 ```
 
 Run `dart pub get` in your app directory. For a Flutter app, run
@@ -235,7 +235,8 @@ on subsequent calls. Calling a phase again after a failure retries failed work.
   selected task's dependencies are available in the same environment.
 - Execution tasks without outputs can use `GenesisTaskSchedule.deferred` or
   `GenesisTaskSchedule.idle` to schedule background work. Idle scheduling
-  yields to the Dart event loop.
+  yields to the Dart event loop by default, and hosts such as Flutter can
+  register a post-first-frame waiter with `genesisConfigureIdleWaiter`.
 
 For multi-package startup, register each package and pass its direct Genesis
 package IDs in `dependencies`. Start the application by passing its package ID.

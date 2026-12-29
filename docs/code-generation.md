@@ -51,6 +51,11 @@ Future<void> main() async {
 }
 ```
 
+If your app schedules background startup work with `GenesisTaskSchedule.idle()`,
+register a post-first-frame waiter via `genesisConfigureIdleWaiter` (either
+before `runGenesis()` or inside a `configure` task) so idle tasks wait until
+Flutter finishes rendering its first frame instead of competing with `runApp()`.
+
 Use conditional imports for platform-specific code when targeting Web. A
 `GenesisCondition` filters task execution after the app has compiled.
 

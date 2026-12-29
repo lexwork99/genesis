@@ -129,7 +129,7 @@ schedule 策略：
 
 - `GenesisTaskSchedule.immediate()`：默认值，阻塞当前 phase。
 - `GenesisTaskSchedule.deferred(delayMs: ...)`：延迟后台执行。
-- `GenesisTaskSchedule.idle()`：纯 Dart event-loop handoff，不等同 Flutter frame idle。
+- `GenesisTaskSchedule.idle()`：默认纯 Dart event-loop handoff；宿主（如 Flutter）可通过 `genesisConfigureIdleWaiter` 注入首帧后空闲等待器，使所有 `idle()` 任务在首帧渲染完成后再触发。
 
 task 以 `task.id` 为 key 缓存执行 Future。同一进程内重复进入同一个 task 时，会
 等待已有 Future 并在 report 中标记 `reused: true`，不会再次调用 task body。

@@ -21,6 +21,21 @@ final Map<Type, Object> _providerInstances = <Type, Object>{};
 final Map<Type, Object> _taskOutputInstances = <Type, Object>{};
 
 bool _providerRegistryFrozen = false;
+GenesisIdleWaiter? _idleWaiter;
+int _runtimeGeneration = 0;
+
+/// Configures the waiter invoked before running `GenesisTaskSchedule.idle()`
+/// tasks.
+///
+/// Genesis always yields to the Dart event loop first so callers such as
+/// Flutter's `runApp()` can attach and schedule the first frame after
+/// `genesisRunExecution()` completes. When a custom [waiter] is registered,
+/// Genesis awaits it before invoking each idle task body.
+///
+/// Pass `null` to restore the default Dart event-loop behavior.
+void genesisConfigureIdleWaiter(GenesisIdleWaiter? waiter) {
+  _idleWaiter = waiter;
+}
 
 /// Registers startup descriptors and direct Genesis dependencies for a package.
 /// Call this for each reachable package before running a startup phase.
@@ -131,6 +146,8 @@ void genesisRegisterTaskOutput<T extends Object>(T value, {Type? type}) {
 }
 
 Future<void> genesisResetForTest() async {
+  _runtimeGeneration++;
+  _idleWaiter = null;
   await genesisDisposeProviderInstances();
   _packageTasks.clear();
   _packageProviders.clear();

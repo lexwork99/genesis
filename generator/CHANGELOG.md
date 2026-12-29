@@ -1,3 +1,7 @@
+## 2.1.0
+
+- Release alongside `genesis` 2.1.0 and require `genesis: ^2.1.0`.
+
 ## 2.0.1
 
 - Release alongside `genesis` 2.0.1 and require `genesis: ^2.0.1`.

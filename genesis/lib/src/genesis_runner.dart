@@ -581,14 +581,30 @@ void _assertValidTaskDescriptors(List<GenesisTaskDescriptor> tasks) {
 }
 
 void _scheduleTask(GenesisTaskDescriptor task) {
-  unawaited(_runScheduledTask(task));
+  unawaited(_runScheduledTask(task, generation: _runtimeGeneration));
 }
 
-Future<void> _runScheduledTask(GenesisTaskDescriptor task) async {
+Future<void> _runScheduledTask(
+  GenesisTaskDescriptor task, {
+  required int generation,
+}) async {
   await Future<void>.delayed(task.scheduleDelay);
+  if (generation != _runtimeGeneration) {
+    return;
+  }
 
-  final stopwatch = Stopwatch()..start();
+  final stopwatch = Stopwatch();
   try {
+    if (task.schedule is GenesisIdleTaskSchedule) {
+      final idleWaiter = _idleWaiter;
+      if (idleWaiter != null) {
+        await idleWaiter();
+        if (generation != _runtimeGeneration) {
+          return;
+        }
+      }
+    }
+    stopwatch.start();
     await task.run();
     stopwatch.stop();
     genesisLogScheduledTaskCompleted(task: task, elapsed: stopwatch.elapsed);
