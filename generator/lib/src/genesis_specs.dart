@@ -96,6 +96,8 @@ class _GenesisProviderSpec {
     required this.requiresTypeNames,
     required this.parameterSpecs,
     required this.eager,
+    required this.isAsync,
+    required this.conditionSpec,
   });
 
   final String packageId;
@@ -105,12 +107,11 @@ class _GenesisProviderSpec {
   final List<String> requiresTypeNames;
   final List<_GenesisParameterSpec> parameterSpecs;
   final bool eager;
+  final bool isAsync;
+  final _GenesisConditionSpec conditionSpec;
+  String registrarName = '';
 
   String get id => '$packageId::provider::$methodName';
-
-  String get registrarName {
-    return 'genesisGenerated${providedTypeName}ProviderRegistrar';
-  }
 }
 
 class _GenesisConditionSpec {

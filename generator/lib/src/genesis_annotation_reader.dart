@@ -110,11 +110,50 @@ extension _GenesisAnnotationReader on GenesisBuilder {
     );
   }
 
-  String _readProviderTypeName(ExecutableElement element) {
-    return _readProviderObjectTypeName(
-      type: element.returnType,
+  ({String typeName, bool isAsync}) _readProviderReturnSpec(
+    ExecutableElement element,
+  ) {
+    final returnType = element.returnType;
+    final display = returnType.getDisplayString();
+    if (display.endsWith('?')) {
+      throw InvalidGenerationSourceError(
+        '@GenesisProvider method ${element.displayName} return type must be '
+        'non-nullable (T or Future<T>). Got $display.',
+      );
+    }
+    if (display == 'void' ||
+        display == 'dynamic' ||
+        display == 'Future' ||
+        display == 'Future<void>' ||
+        display == 'FutureOr' ||
+        display.startsWith('FutureOr<') ||
+        returnType.isDartAsyncFutureOr) {
+      throw InvalidGenerationSourceError(
+        '@GenesisProvider method ${element.displayName} must return a '
+        'concrete non-nullable object type T or Future<T>. Got $display.',
+      );
+    }
+
+    if (returnType.isDartAsyncFuture || display.startsWith('Future<')) {
+      if (returnType is! InterfaceType ||
+          returnType.typeArguments.length != 1) {
+        throw InvalidGenerationSourceError(
+          '@GenesisProvider method ${element.displayName} must return a '
+          'concrete non-nullable object type T or Future<T>. Got $display.',
+        );
+      }
+      final typeName = _readProviderObjectTypeName(
+        type: returnType.typeArguments.single,
+        context: '@GenesisProvider method ${element.displayName} return type',
+      );
+      return (typeName: typeName, isAsync: true);
+    }
+
+    final typeName = _readProviderObjectTypeName(
+      type: returnType,
       context: '@GenesisProvider method ${element.displayName} return type',
     );
+    return (typeName: typeName, isAsync: false);
   }
 
   String? _readGenesisTaskOutputTypeName(ExecutableElement element) {
@@ -172,12 +211,17 @@ extension _GenesisAnnotationReader on GenesisBuilder {
   List<_GenesisParameterSpec> _readGenesisParameterSpecs(
     ExecutableElement element,
   ) {
-    return _readProviderParameterSpecs(element, annotationName: 'Genesis task');
+    return _readProviderParameterSpecs(
+      element,
+      annotationName: 'Genesis task',
+      useAsyncRead: true,
+    );
   }
 
   List<_GenesisParameterSpec> _readProviderParameterSpecs(
     ExecutableElement element, {
     required String annotationName,
+    required bool useAsyncRead,
   }) {
     final specs = <_GenesisParameterSpec>[];
     for (final parameter in element.formalParameters) {
@@ -198,7 +242,9 @@ extension _GenesisAnnotationReader on GenesisBuilder {
       specs.add(
         _GenesisParameterSpec(
           typeName: typeName,
-          expression: 'genesisReadProvider<$typeName>(type: $typeName)',
+          expression: useAsyncRead
+              ? 'await genesisReadProviderAsync<$typeName>(type: $typeName)'
+              : 'genesisReadProvider<$typeName>(type: $typeName)',
         ),
       );
     }
@@ -244,20 +290,6 @@ extension _GenesisAnnotationReader on GenesisBuilder {
       );
     }
     return typeElement.displayName;
-  }
-
-  void _validateGenesisProviderSignature(ExecutableElement element) {
-    final returnType = element.returnType.getDisplayString();
-    if (returnType == 'void' ||
-        returnType == 'dynamic' ||
-        returnType == 'Future' ||
-        returnType.startsWith('Future<') ||
-        returnType == 'FutureOr' ||
-        returnType.startsWith('FutureOr<')) {
-      throw InvalidGenerationSourceError(
-        '@GenesisProvider method must synchronously return a concrete type.',
-      );
-    }
   }
 
   void _ensurePrivate(

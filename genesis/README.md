@@ -139,11 +139,11 @@ later.
 
 ```yaml
 dependencies:
-  genesis: ^2.1.0
+  genesis: ^2.2.0
 
 dev_dependencies:
   build_runner: ^2.7.1
-  genesis_generator: ^2.1.0
+  genesis_generator: ^2.2.0
 ```
 
 Run `dart pub get` in your app directory. For a Flutter app, run
@@ -229,10 +229,16 @@ on subsequent calls. Calling a phase again after a failure retries failed work.
 
 - Use `requires` for typed dependencies and `provides` for readiness tokens
   that do not carry a value. Use `output` when a task returns a value.
-- Providers are lazy by default. Set `eager: true` to construct a provider at
-  startup. Eager providers cannot depend on task outputs.
-- Use `GenesisCondition` to select platforms or build modes. Make sure each
-  selected task's dependencies are available in the same environment.
+- Providers are lazy by default and may return `T` (sync) or `Future<T>`
+  (async, single-flight cached and retryable on error). Read async providers
+  with `genesisReadProviderAsync<T>()`; `genesisReadProvider<T>()` throws
+  `GenesisAsyncProviderException` for async providers. Set `eager: true` only
+  on sync providers to construct them at startup. Eager providers cannot depend
+  on task outputs.
+- Use `GenesisCondition` on tasks and providers to select platforms or build
+  modes. Mutually exclusive providers (including mixed Web async and Native
+  sync implementations) can provide the same type. Make sure each selected
+  task's dependencies are available in the same environment.
 - Execution tasks without outputs can use `GenesisTaskSchedule.deferred` or
   `GenesisTaskSchedule.idle` to schedule background work. Idle scheduling
   yields to the Dart event loop by default, and hosts such as Flutter can

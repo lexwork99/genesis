@@ -103,6 +103,8 @@ String _renderGenesisGraphJson({
           'provides': provider.providedTypeName,
           'requires': provider.requiresTypeNames,
           'eager': provider.eager,
+          'async': provider.isAsync,
+          'condition': _conditionToJson(provider.conditionSpec),
         },
     ],
     'tasks': <Object?>[
@@ -236,17 +238,30 @@ void _writeGenesisProviderRegistrars(
     final arguments = provider.parameterSpecs
         .map((parameter) => parameter.expression)
         .join(', ');
-    final factory = arguments.isEmpty
-        ? provider.expression
-        : '() => ${provider.expression}($arguments)';
     buffer
       ..writeln(
         '/// Generated registrar for `@GenesisProvider` method `${provider.methodName}` in `lib/genesis.dart`.',
       )
-      ..writeln('void ${provider.registrarName}() {')
-      ..writeln(
+      ..writeln('void ${provider.registrarName}() {');
+    if (provider.isAsync) {
+      final factory = arguments.isEmpty
+          ? provider.expression
+          : '() async => ${provider.expression}($arguments)';
+      final label = _stringLiteral(
+        ':${provider.packageId}:${provider.methodName}',
+      );
+      buffer.writeln(
+        '  genesisRegisterAsyncProvider<${provider.providedTypeName}>($factory, type: ${provider.providedTypeName}, label: $label);',
+      );
+    } else {
+      final factory = arguments.isEmpty
+          ? provider.expression
+          : '() => ${provider.expression}($arguments)';
+      buffer.writeln(
         '  genesisRegisterProvider<${provider.providedTypeName}>($factory, type: ${provider.providedTypeName});',
-      )
+      );
+    }
+    buffer
       ..writeln('}')
       ..writeln();
   }
@@ -277,6 +292,8 @@ void _writePackageManifest(
         '      requires: ${_renderTypeList(provider.requiresTypeNames)},',
       )
       ..writeln('      eager: ${provider.eager},')
+      ..writeln('      isAsync: ${provider.isAsync},')
+      ..writeln('      condition: ${_renderCondition(provider.conditionSpec)},')
       ..writeln('    ),');
   }
   buffer
@@ -312,13 +329,22 @@ void _writeGenesisWrappers(
     final arguments = spec.parameterSpecs
         .map((parameter) => parameter.expression)
         .join(', ');
+    final hasParams = spec.parameterSpecs.isNotEmpty;
     final signature = spec.outputTypeName == null
-        ? '''
+        ? hasParams
+              ? '''
 Future<Object?> ${spec.wrapperName}() async {
-  await Future<void>.sync(() => ${spec.expression}($arguments));
+  await Future<void>.sync(() async => ${spec.expression}($arguments));
   return null;
 }'''
-        : 'Future<Object?> ${spec.wrapperName}() => Future<Object?>.sync(() => ${spec.expression}($arguments));';
+              : '''
+Future<Object?> ${spec.wrapperName}() async {
+  await Future<void>.sync(() => ${spec.expression}());
+  return null;
+}'''
+        : hasParams
+        ? 'Future<Object?> ${spec.wrapperName}() async => ${spec.expression}($arguments);'
+        : 'Future<Object?> ${spec.wrapperName}() => Future<Object?>.sync(() => ${spec.expression}());';
 
     _writeGenesisWrapper(
       buffer: buffer,
@@ -371,6 +397,8 @@ void _writeProviderDescriptors(
       ..writeln('    provides: ${spec.providedTypeName},')
       ..writeln('    register: ${spec.registrarName},')
       ..writeln('    eager: ${spec.eager},')
+      ..writeln('    isAsync: ${spec.isAsync},')
+      ..writeln('    condition: ${_renderCondition(spec.conditionSpec)},')
       ..writeln('  ),');
   }
   buffer

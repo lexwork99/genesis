@@ -409,9 +409,14 @@ final class _GenesisDoctorReport {
       buffer.writeln('- none');
     } else {
       for (final provider in providers) {
+        final condition = provider.condition.isDefault
+            ? ''
+            : ' when ${provider.condition.describe()}';
         buffer.writeln(
           '- ${provider.id} provides ${provider.provides}'
-          '${provider.eager ? ' eager' : ''}',
+          '${provider.isAsync ? ' async' : ''}'
+          '${provider.eager ? ' eager' : ''}'
+          '$condition',
         );
       }
     }
@@ -457,9 +462,10 @@ final class _GenesisDoctorReport {
 
     for (final provider in providers) {
       final id = nodeId(provider.id);
+      final suffix = provider.isAsync ? ' (async)' : '';
       buffer
         ..writeln(
-          '  $id["${_escapeMermaid('${provider.id}\\nprovides ${provider.provides}')}"]',
+          '  $id["${_escapeMermaid('${provider.id}\\nprovides ${provider.provides}$suffix')}"]',
         )
         ..writeln('  class $id provider;');
     }
@@ -471,11 +477,15 @@ final class _GenesisDoctorReport {
         ..writeln('  class $id task;');
     }
 
-    final sourceByType = _sourceByType(providers: providers, tasks: tasks);
+    final sourcesByType = _sourcesByType(providers: providers, tasks: tasks);
 
     for (final provider in providers) {
       for (final requiredType in provider.requires) {
-        if (sourceByType[requiredType] case final source?) {
+        for (final source
+            in sourcesByType[requiredType] ?? const <_ProviderSource>[]) {
+          if (!provider.condition.overlaps(source.condition)) {
+            continue;
+          }
           buffer.writeln(
             '  ${nodeId(source.id)} -->|"requires $requiredType"| ${nodeId(provider.id)}',
           );
@@ -485,7 +495,11 @@ final class _GenesisDoctorReport {
 
     for (final task in tasks) {
       for (final requiredType in task.requires) {
-        if (sourceByType[requiredType] case final source?) {
+        for (final source
+            in sourcesByType[requiredType] ?? const <_ProviderSource>[]) {
+          if (!task.condition.overlaps(source.condition)) {
+            continue;
+          }
           buffer.writeln(
             '  ${nodeId(source.id)} -->|"requires $requiredType"| ${nodeId(task.id)}',
           );
@@ -681,9 +695,10 @@ final class _WorkspaceDoctorReport {
       }
       for (final provider in package.providers) {
         final providerNodeId = nodeId(provider.id);
+        final suffix = provider.isAsync ? ' (async)' : '';
         buffer
           ..writeln(
-            '  $providerNodeId["${_escapeMermaid('${provider.id}\\nprovides ${provider.provides}')}"]',
+            '  $providerNodeId["${_escapeMermaid('${provider.id}\\nprovides ${provider.provides}$suffix')}"]',
           )
           ..writeln('  class $providerNodeId provider;')
           ..writeln('  $packageNodeId --> $providerNodeId;');
@@ -711,6 +726,11 @@ final class _ProviderSummary {
     required this.provides,
     required this.requires,
     required this.eager,
+    this.isAsync = false,
+    this.condition = const _ConditionSummary(
+      platforms: <String>[],
+      modes: <String>[],
+    ),
   });
 
   final String id;
@@ -719,6 +739,8 @@ final class _ProviderSummary {
   final String provides;
   final List<String> requires;
   final bool eager;
+  final bool isAsync;
+  final _ConditionSummary condition;
 
   static _ProviderSummary parse(Map<String, Object?> json) {
     return _ProviderSummary(
@@ -728,6 +750,8 @@ final class _ProviderSummary {
       provides: _readString(json, 'provides'),
       requires: _readStringList(json, 'requires'),
       eager: _readBool(json, 'eager'),
+      isAsync: _readOptionalBool(json, 'async'),
+      condition: _ConditionSummary.parse(_readOptionalMap(json, 'condition')),
     );
   }
 
@@ -739,6 +763,8 @@ final class _ProviderSummary {
       'provides': provides,
       'requires': requires,
       'eager': eager,
+      'async': isAsync,
+      'condition': condition.toJson(),
     };
   }
 }
@@ -846,8 +872,8 @@ final class _ConditionSummary {
 
   static _ConditionSummary parse(Map<String, Object?> json) {
     return _ConditionSummary(
-      platforms: _readStringList(json, 'platforms'),
-      modes: _readStringList(json, 'modes'),
+      platforms: _readOptionalStringList(json, 'platforms'),
+      modes: _readOptionalStringList(json, 'modes'),
     );
   }
 
@@ -864,12 +890,33 @@ final class _ConditionSummary {
   }
 
   bool overlaps(_ConditionSummary other) {
-    return (platforms.isEmpty ||
-            other.platforms.isEmpty ||
-            platforms.any(other.platforms.contains)) &&
-        (modes.isEmpty ||
-            other.modes.isEmpty ||
-            modes.any(other.modes.contains));
+    return intersect(other) != null;
+  }
+
+  _ConditionSummary? intersect(_ConditionSummary other) {
+    final mergedPlatforms = _intersectDimension(platforms, other.platforms);
+    if (mergedPlatforms == null) {
+      return null;
+    }
+    final mergedModes = _intersectDimension(modes, other.modes);
+    if (mergedModes == null) {
+      return null;
+    }
+    return _ConditionSummary(platforms: mergedPlatforms, modes: mergedModes);
+  }
+
+  static List<String>? _intersectDimension(
+    List<String> left,
+    List<String> right,
+  ) {
+    if (left.isEmpty) {
+      return right;
+    }
+    if (right.isEmpty) {
+      return left;
+    }
+    final intersection = left.where(right.contains).toList();
+    return intersection.isEmpty ? null : intersection;
   }
 
   bool includes(_ConditionSummary other) {
@@ -889,12 +936,20 @@ final class _ConditionSummary {
 }
 
 final class _ProviderSource {
-  const _ProviderSource._({required this.id, required this.kind, this.task});
+  const _ProviderSource._({
+    required this.id,
+    required this.kind,
+    required this.condition,
+    this.provider,
+    this.task,
+  });
 
   factory _ProviderSource.provider(_ProviderSummary provider) {
     return _ProviderSource._(
       id: provider.id,
       kind: _ProviderSourceKind.provider,
+      condition: provider.condition,
+      provider: provider,
     );
   }
 
@@ -902,6 +957,7 @@ final class _ProviderSource {
     return _ProviderSource._(
       id: task.id,
       kind: _ProviderSourceKind.taskOutput,
+      condition: task.condition,
       task: task,
     );
   }
@@ -910,12 +966,15 @@ final class _ProviderSource {
     return _ProviderSource._(
       id: task.id,
       kind: _ProviderSourceKind.taskToken,
+      condition: task.condition,
       task: task,
     );
   }
 
   final String id;
   final _ProviderSourceKind kind;
+  final _ConditionSummary condition;
+  final _ProviderSummary? provider;
   final _TaskSummary? task;
 
   bool get isTaskOutput => kind == _ProviderSourceKind.taskOutput;
@@ -994,19 +1053,29 @@ void _checkProviderTaskGraph({
     values: <String>[for (final task in tasks) task.id],
   );
 
-  final sourceByType = _sourceByType(
+  final sourcesByType = _sourcesByType(
     providers: providers,
     tasks: tasks,
     errors: errors,
   );
-  final providerByType = <String, _ProviderSummary>{};
-  for (final provider in providers) {
-    providerByType[provider.provides] = provider;
-  }
 
   for (final provider in providers) {
+    if (provider.isAsync && provider.eager) {
+      errors.add(
+        _DoctorIssue(
+          code: 'async_provider_eager',
+          message:
+              'Async Genesis provider ${provider.id} must not be eager. '
+              'Use @GenesisTask for eager async startup work.',
+        ),
+      );
+    }
     for (final requiredType in provider.requires) {
-      if (!sourceByType.containsKey(requiredType)) {
+      final matching = _overlappingSources(
+        sourcesByType[requiredType],
+        provider.condition,
+      );
+      if (matching.isEmpty) {
         errors.add(
           _DoctorIssue(
             code: 'missing_provider_requirement',
@@ -1021,8 +1090,8 @@ void _checkProviderTaskGraph({
       for (final requiredType in provider.requires) {
         if (_requirementUsesTaskOutput(
           requiredType: requiredType,
-          sourceByType: sourceByType,
-          providerByType: providerByType,
+          activeCondition: provider.condition,
+          sourcesByType: sourcesByType,
         )) {
           errors.add(
             _DoctorIssue(
@@ -1032,6 +1101,26 @@ void _checkProviderTaskGraph({
                   '$requiredType, which depends on a task output. Eager '
                   'providers are constructed before tasks run and cannot '
                   'consume task outputs.',
+            ),
+          );
+        }
+      }
+    }
+    if (!provider.isAsync) {
+      for (final requiredType in provider.requires) {
+        final asyncType = _findAsyncProviderRequirement(
+          requiredType: requiredType,
+          activeCondition: provider.condition,
+          sourcesByType: sourcesByType,
+        );
+        if (asyncType != null) {
+          errors.add(
+            _DoctorIssue(
+              code: 'sync_provider_async_requirement',
+              message:
+                  'Sync Genesis provider ${provider.id} requires $asyncType, '
+                  'which is provided by an async @GenesisProvider. Return '
+                  'Future<...> from ${provider.id} to consume async providers.',
             ),
           );
         }
@@ -1096,8 +1185,11 @@ void _checkProviderTaskGraph({
 
     final parameterTypes = task.parameters.toSet();
     for (final parameterType in task.parameters) {
-      final source = sourceByType[parameterType];
-      if (source == null) {
+      final matching = _overlappingSources(
+        sourcesByType[parameterType],
+        task.condition,
+      );
+      if (matching.isEmpty) {
         errors.add(
           _DoctorIssue(
             code: 'missing_requirement',
@@ -1108,7 +1200,7 @@ void _checkProviderTaskGraph({
         );
         continue;
       }
-      if (source.isReadinessToken) {
+      if (matching.any((source) => source.isReadinessToken)) {
         errors.add(
           _DoctorIssue(
             code: 'readiness_token_injected',
@@ -1123,16 +1215,19 @@ void _checkProviderTaskGraph({
         errors: errors,
         task: task,
         requiredType: parameterType,
-        sourceByType: sourceByType,
-        providerByType: providerByType,
+        activeCondition: task.condition,
+        sourcesByType: sourcesByType,
       );
     }
     for (final requiredType in task.requires) {
       if (parameterTypes.contains(requiredType)) {
         continue;
       }
-      final source = sourceByType[requiredType];
-      if (source == null) {
+      final matching = _overlappingSources(
+        sourcesByType[requiredType],
+        task.condition,
+      );
+      if (matching.isEmpty) {
         errors.add(
           _DoctorIssue(
             code: 'missing_requirement',
@@ -1147,8 +1242,8 @@ void _checkProviderTaskGraph({
         errors: errors,
         task: task,
         requiredType: requiredType,
-        sourceByType: sourceByType,
-        providerByType: providerByType,
+        activeCondition: task.condition,
+        sourcesByType: sourcesByType,
       );
     }
   }
@@ -1158,67 +1253,70 @@ void _checkTaskRequirementPhase({
   required List<_DoctorIssue> errors,
   required _TaskSummary task,
   required String requiredType,
-  required Map<String, _ProviderSource> sourceByType,
-  required Map<String, _ProviderSummary> providerByType,
+  required _ConditionSummary activeCondition,
+  required Map<String, List<_ProviderSource>> sourcesByType,
   Set<String>? visited,
 }) {
-  final source = sourceByType[requiredType];
-  if (source == null) {
+  final sources = sourcesByType[requiredType];
+  if (sources == null || sources.isEmpty) {
     return;
   }
 
-  final sourceTask = source.task;
-  if (sourceTask != null) {
-    if (_phaseIndex(sourceTask.phase) > _phaseIndex(task.phase)) {
-      errors.add(
-        _DoctorIssue(
-          code: 'invalid_phase_requirement',
-          message:
-              'Genesis ${task.phase} task ${task.id} requires $requiredType, '
-              'but it is provided by ${sourceTask.phase} task '
-              '${sourceTask.id}. Tasks must not depend on later phase outputs.',
-        ),
+  for (final source in sources) {
+    final narrowed = activeCondition.intersect(source.condition);
+    if (narrowed == null) {
+      continue;
+    }
+
+    final sourceTask = source.task;
+    if (sourceTask != null) {
+      if (_phaseIndex(sourceTask.phase) > _phaseIndex(task.phase)) {
+        errors.add(
+          _DoctorIssue(
+            code: 'invalid_phase_requirement',
+            message:
+                'Genesis ${task.phase} task ${task.id} requires $requiredType, '
+                'but it is provided by ${sourceTask.phase} task '
+                '${sourceTask.id}. Tasks must not depend on later phase outputs.',
+          ),
+        );
+      }
+      continue;
+    }
+
+    final provider = source.provider;
+    if (provider == null) {
+      continue;
+    }
+    visited ??= <String>{};
+    if (!visited.add(provider.id)) {
+      continue;
+    }
+    for (final nestedType in provider.requires) {
+      _checkTaskRequirementPhase(
+        errors: errors,
+        task: task,
+        requiredType: nestedType,
+        activeCondition: narrowed,
+        sourcesByType: sourcesByType,
+        visited: visited,
       );
     }
-    return;
-  }
-
-  final provider = providerByType[requiredType];
-  if (provider == null) {
-    return;
-  }
-  visited ??= <String>{};
-  if (!visited.add(requiredType)) {
-    return;
-  }
-  for (final nestedType in provider.requires) {
-    _checkTaskRequirementPhase(
-      errors: errors,
-      task: task,
-      requiredType: nestedType,
-      sourceByType: sourceByType,
-      providerByType: providerByType,
-      visited: visited,
-    );
+    visited.remove(provider.id);
   }
 }
 
-Map<String, _ProviderSource> _sourceByType({
+Map<String, List<_ProviderSource>> _sourcesByType({
   required List<_ProviderSummary> providers,
   required List<_TaskSummary> tasks,
   List<_DoctorIssue>? errors,
 }) {
-  final sourceByType = <String, _ProviderSource>{};
   final sourcesByType = <String, List<_ProviderSource>>{};
 
   void addSource(String typeName, _ProviderSource source) {
     final sources = sourcesByType.putIfAbsent(typeName, () => []);
     for (final existing in sources) {
-      final existingTask = existing.task;
-      final task = source.task;
-      if (existingTask != null &&
-          task != null &&
-          !existingTask.condition.overlaps(task.condition)) {
+      if (!existing.condition.overlaps(source.condition)) {
         continue;
       }
       errors?.add(
@@ -1232,7 +1330,6 @@ Map<String, _ProviderSource> _sourceByType({
       return;
     }
     sources.add(source);
-    sourceByType.putIfAbsent(typeName, () => source);
   }
 
   for (final provider in providers) {
@@ -1251,42 +1348,106 @@ Map<String, _ProviderSource> _sourceByType({
     }
   }
 
-  return sourceByType;
+  return sourcesByType;
+}
+
+List<_ProviderSource> _overlappingSources(
+  List<_ProviderSource>? sources,
+  _ConditionSummary condition,
+) {
+  if (sources == null || sources.isEmpty) {
+    return const <_ProviderSource>[];
+  }
+  return <_ProviderSource>[
+    for (final source in sources)
+      if (source.condition.overlaps(condition)) source,
+  ];
 }
 
 bool _requirementUsesTaskOutput({
   required String requiredType,
-  required Map<String, _ProviderSource> sourceByType,
-  required Map<String, _ProviderSummary> providerByType,
+  required _ConditionSummary activeCondition,
+  required Map<String, List<_ProviderSource>> sourcesByType,
   Set<String>? visited,
 }) {
-  final source = sourceByType[requiredType];
-  if (source == null) {
+  final sources = sourcesByType[requiredType];
+  if (sources == null || sources.isEmpty) {
     return false;
-  }
-  if (source.isTaskOutput) {
-    return true;
   }
 
-  final provider = providerByType[requiredType];
-  if (provider == null) {
-    return false;
-  }
-  visited ??= <String>{};
-  if (!visited.add(requiredType)) {
-    return false;
-  }
-  for (final nestedType in provider.requires) {
-    if (_requirementUsesTaskOutput(
-      requiredType: nestedType,
-      sourceByType: sourceByType,
-      providerByType: providerByType,
-      visited: visited,
-    )) {
+  for (final source in sources) {
+    final narrowed = activeCondition.intersect(source.condition);
+    if (narrowed == null) {
+      continue;
+    }
+    if (source.isTaskOutput) {
       return true;
     }
+
+    final provider = source.provider;
+    if (provider == null) {
+      continue;
+    }
+    visited ??= <String>{};
+    if (!visited.add(provider.id)) {
+      continue;
+    }
+    for (final nestedType in provider.requires) {
+      if (_requirementUsesTaskOutput(
+        requiredType: nestedType,
+        activeCondition: narrowed,
+        sourcesByType: sourcesByType,
+        visited: visited,
+      )) {
+        return true;
+      }
+    }
+    visited.remove(provider.id);
   }
   return false;
+}
+
+String? _findAsyncProviderRequirement({
+  required String requiredType,
+  required _ConditionSummary activeCondition,
+  required Map<String, List<_ProviderSource>> sourcesByType,
+  Set<String>? visited,
+}) {
+  final sources = sourcesByType[requiredType];
+  if (sources == null || sources.isEmpty) {
+    return null;
+  }
+
+  for (final source in sources) {
+    final narrowed = activeCondition.intersect(source.condition);
+    if (narrowed == null) {
+      continue;
+    }
+    final provider = source.provider;
+    if (provider == null) {
+      continue;
+    }
+    if (provider.isAsync) {
+      return requiredType;
+    }
+    visited ??= <String>{};
+    if (!visited.add(provider.id)) {
+      continue;
+    }
+    for (final nestedType in provider.requires) {
+      final asyncType = _findAsyncProviderRequirement(
+        requiredType: nestedType,
+        activeCondition: narrowed,
+        sourcesByType: sourcesByType,
+        visited: visited,
+      );
+      if (asyncType != null) {
+        return asyncType;
+      }
+    }
+    visited.remove(provider.id);
+  }
+  return null;
 }
 
 void _checkImplicitProviderWiringDependencies({
@@ -1579,6 +1740,17 @@ bool _readBool(Map<String, Object?> json, String key) {
   throw FormatException('$key must be a bool.');
 }
 
+bool _readOptionalBool(Map<String, Object?> json, String key) {
+  final raw = json[key];
+  if (raw == null) {
+    return false;
+  }
+  if (raw is bool) {
+    return raw;
+  }
+  throw FormatException('$key must be a bool or null.');
+}
+
 Map<String, Object?> _readMap(Map<String, Object?> json, String key) {
   final raw = json[key];
   if (raw is Map<String, Object?>) {
@@ -1590,6 +1762,14 @@ Map<String, Object?> _readMap(Map<String, Object?> json, String key) {
     );
   }
   throw FormatException('$key must be a JSON map.');
+}
+
+Map<String, Object?> _readOptionalMap(Map<String, Object?> json, String key) {
+  final raw = json[key];
+  if (raw == null) {
+    return const <String, Object?>{};
+  }
+  return _readMap(json, key);
 }
 
 List<Map<String, Object?>> _readMapList(Map<String, Object?> json, String key) {

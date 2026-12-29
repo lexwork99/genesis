@@ -67,6 +67,28 @@ void genesisLogTaskFailed({
   );
 }
 
+void genesisLogProviderResolved({
+  required String label,
+  required Duration elapsed,
+}) {
+  _genesisLogger.info(
+    '> Genesis provider $label resolved in ${elapsed.inMilliseconds} ms.',
+  );
+}
+
+void genesisLogProviderFailed({
+  required String label,
+  required Duration elapsed,
+  required Object error,
+  required StackTrace stackTrace,
+}) {
+  _genesisLogger.severe(
+    '> Genesis provider $label FAILED after ${elapsed.inMilliseconds} ms.',
+    error,
+    stackTrace,
+  );
+}
+
 void genesisLogPhaseCompleted({
   required String packageId,
   required String phase,
@@ -359,22 +381,29 @@ List<GenesisProviderRunReport> _registerProviders({
   required List<String> packageIds,
   required GenesisRuntimeEnvironment environment,
 }) {
-  final allProviders = _collectProviders(packageIds);
-  _collectProviderSources(providers: allProviders);
+  final allowedProviders = _collectProviders(
+    packageIds,
+  ).where((provider) => environment.allows(provider.condition)).toList();
+  _assertValidProviderDescriptors(allowedProviders);
+  _collectProviderSources(providers: allowedProviders);
   final allowedTasks = _collectTasks(
     packageIds,
   ).where((task) => environment.allows(task.condition)).toList();
   final typeSourceByType = _collectTypeSources(
-    providers: allProviders,
+    providers: allowedProviders,
     tasks: allowedTasks,
   );
   _assertNoEagerProviderTaskOutputRequirements(
-    providers: allProviders,
+    providers: allowedProviders,
+    sourceByType: typeSourceByType,
+  );
+  _assertNoSyncProviderAsyncRequirements(
+    providers: allowedProviders,
     sourceByType: typeSourceByType,
   );
   final reports = <GenesisProviderRunReport>[];
 
-  for (final provider in allProviders) {
+  for (final provider in allowedProviders) {
     if (!_registeredProviderIds.add(provider.id)) {
       reports.add(
         GenesisProviderRunReport(
@@ -383,6 +412,7 @@ List<GenesisProviderRunReport> _registerProviders({
           methodName: provider.displayName,
           provides: provider.provides,
           eager: provider.eager,
+          isAsync: provider.isAsync,
           registered: false,
           constructed: false,
           elapsed: Duration.zero,
@@ -416,6 +446,7 @@ List<GenesisProviderRunReport> _registerProviders({
         methodName: provider.displayName,
         provides: provider.provides,
         eager: provider.eager,
+        isAsync: provider.isAsync,
         registered: true,
         constructed: constructed,
         elapsed: stopwatch.elapsed,

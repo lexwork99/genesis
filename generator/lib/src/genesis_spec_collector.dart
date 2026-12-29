@@ -184,14 +184,26 @@ extension _GenesisSpecCollector on GenesisBuilder {
       required String methodName,
       required DartObject annotation,
     }) {
-      _validateGenesisProviderSignature(element);
       _ensurePrivate(element, methodName, annotationName: '@GenesisProvider');
-      final providedTypeName = _readProviderTypeName(element);
+      final returnSpec = _readProviderReturnSpec(element);
+      final providedTypeName = returnSpec.typeName;
+      final isAsync = returnSpec.isAsync;
       final parameterSpecs = _readProviderParameterSpecs(
         element,
         annotationName: '@GenesisProvider',
+        useAsyncRead: isAsync,
       );
       final eager = annotation.getField('eager')?.toBoolValue() ?? false;
+      final conditionSpec = _readConditionSpec(
+        annotation,
+        annotationName: '@GenesisProvider',
+      );
+      if (isAsync && eager) {
+        throw InvalidGenerationSourceError(
+          'Async @GenesisProvider ${element.displayName} must not set '
+          'eager: true. Use @GenesisTask for eager async startup work.',
+        );
+      }
 
       return _GenesisProviderSpec(
         packageId: packageId,
@@ -203,6 +215,8 @@ extension _GenesisSpecCollector on GenesisBuilder {
         ]..sort(),
         parameterSpecs: parameterSpecs,
         eager: eager,
+        isAsync: isAsync,
+        conditionSpec: conditionSpec,
       );
     }
 
@@ -250,19 +264,25 @@ extension _GenesisSpecCollector on GenesisBuilder {
       }
     }
 
-    final seenProvidedTypes = <String, _GenesisProviderSpec>{};
-    for (final spec in specs) {
-      final existing = seenProvidedTypes[spec.providedTypeName];
-      if (existing != null) {
-        throw InvalidGenerationSourceError(
-          'Duplicate @GenesisProvider for ${spec.providedTypeName}: '
-          '${existing.methodName} and ${spec.methodName}.',
-        );
-      }
-      seenProvidedTypes[spec.providedTypeName] = spec;
-    }
-
     specs.sort((left, right) => left.id.compareTo(right.id));
+    final countByProvidedType = <String, int>{};
+    for (final spec in specs) {
+      countByProvidedType[spec.providedTypeName] =
+          (countByProvidedType[spec.providedTypeName] ?? 0) + 1;
+    }
+    final indexByProvidedType = <String, int>{};
+    for (final spec in specs) {
+      final count = countByProvidedType[spec.providedTypeName]!;
+      if (count == 1) {
+        spec.registrarName =
+            'genesisGenerated${spec.providedTypeName}ProviderRegistrar';
+      } else {
+        final index = indexByProvidedType[spec.providedTypeName] ?? 0;
+        indexByProvidedType[spec.providedTypeName] = index + 1;
+        spec.registrarName =
+            'genesisGenerated${spec.providedTypeName}ProviderRegistrar$index';
+      }
+    }
     return specs;
   }
 }

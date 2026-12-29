@@ -39,19 +39,23 @@ extension _GenesisGraphVerifier on GenesisBuilder {
     // exclusive platform backends can expose the same capability safely.
     for (final platform in GenesisPlatform.values) {
       for (final mode in GenesisBuildMode.values) {
+        bool matches(_GenesisConditionSpec condition) {
+          return (condition.platforms.isEmpty ||
+                  condition.platforms.contains(platform.name)) &&
+              (condition.modes.isEmpty || condition.modes.contains(mode.name));
+        }
+
         _verifyProviderGraph([
           for (final snapshot in snapshots.values)
             _PackageGraphSnapshot(
               packageId: snapshot.packageId,
               dependencies: snapshot.dependencies,
-              providers: snapshot.providers,
-              methods: snapshot.methods.where((method) {
-                final condition = method.conditionSpec;
-                return (condition.platforms.isEmpty ||
-                        condition.platforms.contains(platform.name)) &&
-                    (condition.modes.isEmpty ||
-                        condition.modes.contains(mode.name));
-              }).toList(),
+              providers: snapshot.providers
+                  .where((provider) => matches(provider.conditionSpec))
+                  .toList(),
+              methods: snapshot.methods
+                  .where((method) => matches(method.conditionSpec))
+                  .toList(),
             ),
         ]);
       }
@@ -136,11 +140,11 @@ extension _GenesisGraphVerifier on GenesisBuilder {
 
     for (final snapshot in snapshots) {
       for (final provider in snapshot.providers) {
-        for (final requiredTypeName in provider.requiresTypeNames) {
-          final source = sourceByTypeName[requiredTypeName];
-          if (source == null) {
-            continue;
-          }
+        if (provider.isAsync && provider.eager) {
+          throw InvalidGenerationSourceError(
+            'Async Genesis provider ${provider.id} must not be eager. '
+            'Use @GenesisTask for eager async startup work.',
+          );
         }
         if (provider.eager) {
           for (final requiredTypeName in provider.requiresTypeNames) {
@@ -154,6 +158,21 @@ extension _GenesisGraphVerifier on GenesisBuilder {
                 '$requiredTypeName, which depends on a task output. Eager '
                 'providers are constructed before tasks run and cannot '
                 'consume task outputs.',
+              );
+            }
+          }
+        }
+        if (!provider.isAsync) {
+          for (final requiredTypeName in provider.requiresTypeNames) {
+            final asyncTypeName = _findAsyncProviderRequirement(
+              requiredTypeName: requiredTypeName,
+              providerByTypeName: providerByTypeName,
+            );
+            if (asyncTypeName != null) {
+              throw InvalidGenerationSourceError(
+                'Sync Genesis provider ${provider.id} requires $asyncTypeName, '
+                'which is provided by an async @GenesisProvider. Return '
+                'Future<...> from ${provider.id} to consume async providers.',
               );
             }
           }
@@ -276,6 +295,35 @@ extension _GenesisGraphVerifier on GenesisBuilder {
       }
     }
     return false;
+  }
+
+  String? _findAsyncProviderRequirement({
+    required String requiredTypeName,
+    required Map<String, _GenesisProviderSpec> providerByTypeName,
+    Set<String>? visited,
+  }) {
+    final provider = providerByTypeName[requiredTypeName];
+    if (provider == null) {
+      return null;
+    }
+    if (provider.isAsync) {
+      return requiredTypeName;
+    }
+    visited ??= <String>{};
+    if (!visited.add(requiredTypeName)) {
+      return null;
+    }
+    for (final nestedTypeName in provider.requiresTypeNames) {
+      final asyncTypeName = _findAsyncProviderRequirement(
+        requiredTypeName: nestedTypeName,
+        providerByTypeName: providerByTypeName,
+        visited: visited,
+      );
+      if (asyncTypeName != null) {
+        return asyncTypeName;
+      }
+    }
+    return null;
   }
 
   void _assertNoProviderCycle(

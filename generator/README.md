@@ -17,11 +17,11 @@ and add the generator and `build_runner` as development dependencies.
 
 ```yaml
 dependencies:
-  genesis: ^2.1.0
+  genesis: ^2.2.0
 
 dev_dependencies:
   build_runner: ^2.7.1
-  genesis_generator: ^2.1.0
+  genesis_generator: ^2.2.0
 ```
 
 Run `dart pub get` in your app directory. For a Flutter app, run
@@ -94,16 +94,21 @@ for the workspace setup, annotated tasks, and application entry point.
 - A `GenesisPackageManifest` used by runtime diagnostics.
 - Bootstrap functions for directly imported Genesis dependencies.
 
-`@GenesisProvider` and `@GenesisTask(phase: ...)` methods may use required
-positional provider object parameters. The generator injects those values with
-`genesisReadProvider<T>()` and records the inferred parameter metadata.
+`@GenesisProvider` functions may return a concrete type `T` (sync lazy
+provider) or `Future<T>` (async lazy provider with single-flight caching and
+retry on failure). `@GenesisProvider` and `@GenesisTask(phase: ...)` methods
+may use required positional provider object parameters. The generator injects
+task and async provider parameters with `await genesisReadProviderAsync<T>()`,
+keeps sync provider parameters synchronous with `genesisReadProvider<T>()`, and
+statically rejects any sync provider that depends on an active async provider.
 `@GenesisTask(requires: ...)` records order-only dependencies, and
 `@GenesisTask(provides: ...)` records readiness tokens that do not require a
 function return value.
 
-`@GenesisProvider(eager: true)` is emitted into both provider descriptors and
-graph metadata. Task `GenesisCondition` values are emitted into task
-descriptors and the graph so runtime planning and doctor output stay aligned.
+`@GenesisProvider(eager: true)` (sync only) and `GenesisCondition` values on
+both providers and tasks are emitted into descriptors and graph metadata so
+runtime planning and doctor output stay aligned. Mutually exclusive providers
+and task outputs can share a type.
 
 The builder checks that `lib/genesis.dart` imports each direct Genesis
 dependency. It checks for duplicate type sources, provider cycles, and invalid

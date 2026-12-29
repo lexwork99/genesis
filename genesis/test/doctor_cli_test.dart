@@ -305,6 +305,139 @@ void main() {
         expect(decoded['warnings'], isEmpty);
       },
     );
+
+    test(
+      'accepts mutually exclusive conditional async and sync providers and reports async metadata',
+      () async {
+        final fixture = await _createFixture();
+        final graphFile = File('${fixture.path}/.dart_tool/genesis_graph.json');
+        final graph =
+            jsonDecode(graphFile.readAsStringSync()) as Map<String, dynamic>;
+        final providers = graph['providers'] as List<dynamic>;
+        providers.addAll(<Object?>[
+          <String, Object?>{
+            'id': 'fixture_app::provider::_webStore',
+            'package_id': 'fixture_app',
+            'method_name': '_webStore',
+            'provides': 'StoreBackend',
+            'requires': <String>[],
+            'eager': false,
+            'async': true,
+            'condition': <String, Object?>{
+              'platforms': <String>['web'],
+              'modes': <String>[],
+            },
+          },
+          <String, Object?>{
+            'id': 'fixture_app::provider::_nativeStore',
+            'package_id': 'fixture_app',
+            'method_name': '_nativeStore',
+            'provides': 'StoreBackend',
+            'requires': <String>[],
+            'eager': false,
+            'async': false,
+            'condition': <String, Object?>{
+              'platforms': <String>['android', 'ios'],
+              'modes': <String>[],
+            },
+          },
+          <String, Object?>{
+            'id': 'fixture_app::provider::_androidSyncConsumer',
+            'package_id': 'fixture_app',
+            'method_name': '_androidSyncConsumer',
+            'provides': 'AndroidCache',
+            'requires': <String>['StoreBackend'],
+            'eager': false,
+            'async': false,
+            'condition': <String, Object?>{
+              'platforms': <String>['android'],
+              'modes': <String>[],
+            },
+          },
+        ]);
+        _writeGenesisGraph(fixture, graph);
+
+        final textResult = await _runDoctor(<String>['--path', fixture.path]);
+        expect(textResult.exitCode, 0, reason: textResult.output);
+        expect(
+          textResult.stdout,
+          contains(
+            'fixture_app::provider::_webStore provides StoreBackend async when platforms=web',
+          ),
+        );
+
+        final checkResult = await _runDoctor(<String>[
+          '--path',
+          fixture.path,
+          '--check',
+          '--json',
+        ]);
+        expect(checkResult.exitCode, 0, reason: checkResult.output);
+        final decoded = jsonDecode(checkResult.stdout.toString());
+        expect(decoded['ok'], isTrue);
+        expect(decoded['errors'], isEmpty);
+      },
+    );
+
+    test(
+      'check rejects eager async provider and sync provider requiring async provider',
+      () async {
+        final fixture = await _createFixture();
+        final graphFile = File('${fixture.path}/.dart_tool/genesis_graph.json');
+        final graph =
+            jsonDecode(graphFile.readAsStringSync()) as Map<String, dynamic>;
+        final providers = graph['providers'] as List<dynamic>;
+        providers.addAll(<Object?>[
+          <String, Object?>{
+            'id': 'fixture_app::provider::_asyncEager',
+            'package_id': 'fixture_app',
+            'method_name': '_asyncEager',
+            'provides': 'AsyncBackend',
+            'requires': <String>[],
+            'eager': true,
+            'async': true,
+            'condition': <String, Object?>{
+              'platforms': <String>[],
+              'modes': <String>[],
+            },
+          },
+          <String, Object?>{
+            'id': 'fixture_app::provider::_syncConsumer',
+            'package_id': 'fixture_app',
+            'method_name': '_syncConsumer',
+            'provides': 'SyncWrapper',
+            'requires': <String>['AsyncBackend'],
+            'eager': false,
+            'async': false,
+            'condition': <String, Object?>{
+              'platforms': <String>[],
+              'modes': <String>[],
+            },
+          },
+        ]);
+        _writeGenesisGraph(fixture, graph);
+
+        final result = await _runDoctor(<String>[
+          '--path',
+          fixture.path,
+          '--check',
+          '--json',
+        ]);
+        expect(result.exitCode, 1, reason: result.output);
+        final decoded = jsonDecode(result.stdout.toString());
+        final codes = (decoded['errors'] as List<Object?>)
+            .cast<Map<String, Object?>>()
+            .map((error) => error['code'])
+            .toList();
+        expect(
+          codes,
+          containsAll(<String>[
+            'async_provider_eager',
+            'sync_provider_async_requirement',
+          ]),
+        );
+      },
+    );
   });
 }
 

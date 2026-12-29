@@ -7,15 +7,24 @@ package directory to generate the Dart part and `.dart_tool/genesis_graph.json`.
 
 ## Providers and tasks
 
-A `@GenesisProvider()` function returns a value keyed by its Dart type. The
-runtime constructs the value on first use. Set `eager: true` to construct it
-before tasks run. Eager providers can depend on other providers.
+A `@GenesisProvider()` function returns either a concrete type `T` (synchronous
+lazy provider) or `Future<T>` (asynchronous lazy provider with single-flight
+caching and retry on failure), keyed by `T`. The runtime constructs the value
+on first use. Set `eager: true` on synchronous providers to construct them
+before tasks run. Eager providers can depend on other synchronous providers.
+Providers also accept an optional `condition: GenesisCondition(...)` so
+mutually exclusive platform or build-mode implementations (including Web async
+and Native sync) can provide the same type.
 
 `@GenesisProvider()` and `@GenesisTask()` functions can take required positional
-parameters. Genesis resolves each parameter by type from a provider or a task
-output. A task's non-void return value becomes a typed output. Use `requires`
-for an ordering dependency without a parameter and `provides` for a readiness
-token without a return value.
+parameters. Genesis injects task and async provider parameters with
+`await genesisReadProviderAsync<T>()` and keeps synchronous provider parameters
+synchronous with `genesisReadProvider<T>()`. Synchronous providers cannot depend
+on active async providers. A task's non-void return value becomes a typed
+output. Use `requires` for an ordering dependency without a parameter (for an
+async provider, `requires` preserves transitive task ordering without
+materializing the provider) and `provides` for a readiness token without a
+return value.
 
 ## Startup phases
 

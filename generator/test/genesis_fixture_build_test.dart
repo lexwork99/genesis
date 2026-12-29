@@ -114,7 +114,9 @@ class _Ready {}
       );
       expect(
         content,
-        contains('genesisReadProvider<_AppOptions>(type: _AppOptions)'),
+        contains(
+          'await genesisReadProviderAsync<_AppOptions>(type: _AppOptions)',
+        ),
       );
 
       final graph = fixture.file('.dart_tool/genesis_graph.json');
@@ -432,6 +434,168 @@ void _configure() {}
           contains('requires DepReady'),
           contains('provided by execution task'),
           contains('Tasks must not depend on later phase outputs'),
+        ),
+      );
+    });
+
+    test(
+      'generates async providers and mutually exclusive conditional providers',
+      () async {
+        final fixture = await createGenesisFixture(
+          importDependencyGenesis: true,
+          appGenesisSource: '''
+import 'package:genesis/genesis.dart';
+import 'package:fixture_dep/genesis.dart';
+
+part 'genesis.g.dart';
+
+@GenesisProvider(
+  condition: GenesisCondition(platforms: <GenesisPlatform>[GenesisPlatform.web]),
+)
+Future<_Store> _provideWebStore() async => _Store();
+
+@GenesisProvider(
+  condition: GenesisCondition(
+    platforms: <GenesisPlatform>[
+      GenesisPlatform.android,
+      GenesisPlatform.ios,
+      GenesisPlatform.ohos,
+      GenesisPlatform.macos,
+      GenesisPlatform.windows,
+      GenesisPlatform.linux,
+    ],
+  ),
+)
+_Store _provideNativeStore() => _Store();
+
+@GenesisProvider()
+Future<_Repo> _provideRepo(_Store store) async => _Repo(store);
+
+@GenesisTask(phase: GenesisTaskPhase.init)
+Future<void> _init(_Repo repo) async {}
+
+final class _Store {}
+
+final class _Repo {
+  const _Repo(this.store);
+
+  final _Store store;
+}
+''',
+        );
+
+        final result = await fixture.runBuild();
+
+        expect(result.exitCode, 0, reason: result.output);
+
+        final generated = fixture.file('lib/genesis.g.dart').readAsStringSync();
+        expect(generated, contains('genesisGenerated_StoreProviderRegistrar0'));
+        expect(generated, contains('genesisGenerated_StoreProviderRegistrar1'));
+        expect(generated, contains('genesisRegisterAsyncProvider<_Store>('));
+        expect(generated, contains("label: ':fixture_app:_provideWebStore'"));
+        expect(generated, contains('genesisRegisterProvider<_Store>('));
+        expect(
+          generated,
+          contains('await genesisReadProviderAsync<_Store>(type: _Store)'),
+        );
+        expect(
+          generated,
+          contains('await genesisReadProviderAsync<_Repo>(type: _Repo)'),
+        );
+
+        final decoded = jsonDecode(
+          fixture.file('.dart_tool/genesis_graph.json').readAsStringSync(),
+        );
+        final providers = (decoded['providers'] as List<Object?>)
+            .cast<Map<String, Object?>>();
+        final webProvider = providers.singleWhere(
+          (provider) => provider['method_name'] == '_provideWebStore',
+        );
+        expect(webProvider['async'], isTrue);
+        expect(webProvider['condition'], <String, Object?>{
+          'platforms': <String>['web'],
+          'modes': <String>[],
+        });
+        final nativeProvider = providers.singleWhere(
+          (provider) => provider['method_name'] == '_provideNativeStore',
+        );
+        expect(nativeProvider['async'], isFalse);
+      },
+    );
+
+    test('fails when async provider returns FutureOr or sets eager', () async {
+      final futureOrFixture = await createGenesisFixture(
+        importDependencyGenesis: true,
+        appGenesisSource: '''
+import 'dart:async';
+import 'package:genesis/genesis.dart';
+import 'package:fixture_dep/genesis.dart';
+
+part 'genesis.g.dart';
+
+@GenesisProvider()
+FutureOr<_Store> _provideStore() => _Store();
+
+final class _Store {}
+''',
+      );
+      final futureOrResult = await futureOrFixture.runBuild();
+      expect(futureOrResult.exitCode, isNot(0), reason: futureOrResult.output);
+      expect(futureOrResult.output, contains('T or Future<T>'));
+
+      final eagerFixture = await createGenesisFixture(
+        importDependencyGenesis: true,
+        appGenesisSource: '''
+import 'package:genesis/genesis.dart';
+import 'package:fixture_dep/genesis.dart';
+
+part 'genesis.g.dart';
+
+@GenesisProvider(eager: true)
+Future<_Store> _provideStore() async => _Store();
+
+final class _Store {}
+''',
+      );
+      final eagerResult = await eagerFixture.runBuild();
+      expect(eagerResult.exitCode, isNot(0), reason: eagerResult.output);
+      expect(eagerResult.output, contains('must not set eager: true'));
+    });
+
+    test('fails when sync provider requires async provider', () async {
+      final fixture = await createGenesisFixture(
+        importDependencyGenesis: true,
+        appGenesisSource: '''
+import 'package:genesis/genesis.dart';
+import 'package:fixture_dep/genesis.dart';
+
+part 'genesis.g.dart';
+
+@GenesisProvider()
+Future<_Store> _provideStore() async => _Store();
+
+@GenesisProvider()
+_Repo _provideRepo(_Store store) => _Repo(store);
+
+final class _Store {}
+
+final class _Repo {
+  const _Repo(this.store);
+
+  final _Store store;
+}
+''',
+      );
+
+      final result = await fixture.runBuild();
+
+      expect(result.exitCode, isNot(0), reason: result.output);
+      expect(
+        result.output,
+        allOf(
+          contains('Sync Genesis provider fixture_app::provider::_provideRepo'),
+          contains('_Store'),
+          contains('async @GenesisProvider'),
         ),
       );
     });

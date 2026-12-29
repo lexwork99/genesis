@@ -142,11 +142,11 @@ later.
 
 ```yaml
 dependencies:
-  genesis: ^2.1.0
+  genesis: ^2.2.0
 
 dev_dependencies:
   build_runner: ^2.7.1
-  genesis_generator: ^2.1.0
+  genesis_generator: ^2.2.0
 ```
 
 Run `dart pub get` in your app directory. For a Flutter app, run

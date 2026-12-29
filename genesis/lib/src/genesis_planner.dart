@@ -25,13 +25,21 @@ _PhasePlan _buildPhasePlan({
   final allowedTasks = allTasks
       .where((task) => environment.allows(task.condition))
       .toList();
-  _collectProviderSources(providers: allProviders);
+  final allowedProviders = allProviders
+      .where((provider) => environment.allows(provider.condition))
+      .toList();
+  _assertValidProviderDescriptors(allowedProviders);
+  _collectProviderSources(providers: allowedProviders);
   final typeSourceByType = _collectTypeSources(
-    providers: allProviders,
+    providers: allowedProviders,
     tasks: allowedTasks,
   );
   _assertNoEagerProviderTaskOutputRequirements(
-    providers: allProviders,
+    providers: allowedProviders,
+    sourceByType: typeSourceByType,
+  );
+  _assertNoSyncProviderAsyncRequirements(
+    providers: allowedProviders,
     sourceByType: typeSourceByType,
   );
 
@@ -205,6 +213,77 @@ void _addTypeRequirementEdges({
     );
   }
   resolvingProviderTypes.remove(requiredType);
+}
+
+void _assertValidProviderDescriptors(
+  List<GenesisProviderDescriptor> providers,
+) {
+  for (final provider in providers) {
+    if (provider.isAsync && provider.eager) {
+      throw GenesisDependencyException(
+        'Async Genesis provider ${provider.id} must not be eager. '
+        'Use @GenesisTask for eager async startup work.',
+      );
+    }
+  }
+}
+
+void _assertNoSyncProviderAsyncRequirements({
+  required List<GenesisProviderDescriptor> providers,
+  required Map<Type, _TypeSource> sourceByType,
+}) {
+  for (final provider in providers) {
+    if (provider.isAsync) {
+      continue;
+    }
+    final manifest = _providerManifestFor(provider);
+    if (manifest == null) {
+      continue;
+    }
+    for (final requiredType in manifest.requires.toSet()) {
+      final asyncType = _findAsyncProviderRequirement(
+        requiredType: requiredType,
+        sourceByType: sourceByType,
+      );
+      if (asyncType != null) {
+        throw GenesisAsyncProviderException(
+          type: asyncType,
+          consumerId: provider.id,
+        );
+      }
+    }
+  }
+}
+
+Type? _findAsyncProviderRequirement({
+  required Type requiredType,
+  required Map<Type, _TypeSource> sourceByType,
+  Set<Type>? visited,
+}) {
+  final source = sourceByType[requiredType];
+  final provider = source?.provider;
+  if (provider == null) {
+    return null;
+  }
+  if (provider.isAsync) {
+    return requiredType;
+  }
+  visited ??= <Type>{};
+  if (!visited.add(requiredType)) {
+    return null;
+  }
+  final manifest = _providerManifestFor(provider);
+  for (final nestedType in manifest?.requires.toSet() ?? const <Type>{}) {
+    final asyncType = _findAsyncProviderRequirement(
+      requiredType: nestedType,
+      sourceByType: sourceByType,
+      visited: visited,
+    );
+    if (asyncType != null) {
+      return asyncType;
+    }
+  }
+  return null;
 }
 
 void _assertNoEagerProviderTaskOutputRequirements({

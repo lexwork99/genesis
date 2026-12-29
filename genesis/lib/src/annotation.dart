@@ -63,13 +63,22 @@ final class GenesisIdleTaskSchedule extends GenesisTaskSchedule {
 
 /// Metadata for a function that supplies a typed startup value.
 class GenesisProvider {
-  const GenesisProvider({this.eager = false});
+  const GenesisProvider({
+    this.eager = false,
+    this.condition = const GenesisCondition(),
+  });
 
   /// Whether this provider should be constructed before tasks run.
   ///
   /// Providers remain lazy by default. Use eager providers when invalid config
-  /// should fail at startup instead of on first task access.
+  /// should fail at startup instead of on first task access. Async providers
+  /// returning `Future<T>` cannot be eager; use `@GenesisTask` for eager async
+  /// startup work.
   final bool eager;
+
+  /// Runtime condition that controls whether this provider participates in the
+  /// current startup plan.
+  final GenesisCondition condition;
 }
 
 /// Limits a startup task to selected platforms or build modes.

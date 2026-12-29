@@ -1,3 +1,21 @@
+## 2.2.0
+
+- Support async on-demand `@GenesisProvider` factories returning `Future<T>`
+  with single-flight caching, retry on failure, runtime cycle detection, and
+  Gradle-style lifecycle logging.
+- Add `genesisRegisterAsyncProvider`, `genesisReadProviderAsync`,
+  `GenesisAsyncProviderFactory`, `GenesisAsyncProviderException`, and
+  `genesisTestAsyncProvider`.
+- Strictly reject synchronous `genesisReadProvider<T>()` reads of async
+  providers (even after resolution) and reject sync providers that depend
+  directly or transitively on active async providers.
+- Add optional `condition` (`GenesisCondition`) support on `@GenesisProvider`
+  so mutually exclusive platform or build-mode providers (including mixed Web
+  async and Native sync implementations) can provide the same type.
+- Extend `genesis:doctor` to parse provider `async` and `condition` metadata
+  and validate `async_provider_eager`, `sync_provider_async_requirement`, and
+  mutually exclusive conditional providers.
+
 ## 2.1.0
 
 - Add `genesisConfigureIdleWaiter` and `GenesisIdleWaiter` so runtimes such as

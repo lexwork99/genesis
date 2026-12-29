@@ -1538,6 +1538,524 @@ void main() {
         ],
       );
     });
+
+    test(
+      'async provider shares single in-flight call, caches success, and logs resolution',
+      () async {
+        final previousRootLevel = Logger.root.level;
+        Logger.root.level = Level.ALL;
+        final logs = <LogRecord>[];
+        final subscription = Logger.root.onRecord.listen(logs.add);
+        addTearDown(() async {
+          await subscription.cancel();
+          Logger.root.level = previousRootLevel;
+        });
+
+        var createCount = 0;
+        final completer = Completer<AsyncService>();
+        genesisRegisterAsyncProvider<AsyncService>(
+          () {
+            createCount++;
+            return completer.future;
+          },
+          type: AsyncService,
+          label: ':app:_provideAsyncService',
+        );
+
+        final firstFuture = genesisReadProviderAsync<AsyncService>(
+          type: AsyncService,
+        );
+        final secondFuture = genesisReadProviderAsync<AsyncService>(
+          type: AsyncService,
+        );
+
+        expect(createCount, 1);
+
+        final instance = AsyncService('v1');
+        completer.complete(instance);
+
+        final results = await Future.wait<AsyncService>([
+          firstFuture,
+          secondFuture,
+        ]);
+        expect(identical(results[0], instance), isTrue);
+        expect(identical(results[1], instance), isTrue);
+
+        final cached = await genesisReadProviderAsync<AsyncService>(
+          type: AsyncService,
+        );
+        expect(identical(cached, instance), isTrue);
+        expect(createCount, 1);
+        expect(
+          logs.any(
+            (record) =>
+                record.level == Level.INFO &&
+                record.message.contains(
+                  '> Genesis provider :app:_provideAsyncService resolved in ',
+                ),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'async provider retries after async or sync failure and preserves stack trace',
+      () async {
+        final previousRootLevel = Logger.root.level;
+        Logger.root.level = Level.ALL;
+        final logs = <LogRecord>[];
+        final subscription = Logger.root.onRecord.listen(logs.add);
+        addTearDown(() async {
+          await subscription.cancel();
+          Logger.root.level = previousRootLevel;
+        });
+
+        var attempts = 0;
+        genesisRegisterAsyncProvider<AsyncService>(
+          () {
+            attempts++;
+            if (attempts == 1) {
+              throw StateError('sync boom');
+            }
+            if (attempts == 2) {
+              return Future<AsyncService>.error(StateError('async boom'));
+            }
+            return Future<AsyncService>.value(AsyncService('recovered'));
+          },
+          type: AsyncService,
+          label: ':app:_provideAsyncService',
+        );
+
+        await expectLater(
+          genesisReadProviderAsync<AsyncService>(type: AsyncService),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              'sync boom',
+            ),
+          ),
+        );
+        await expectLater(
+          genesisReadProviderAsync<AsyncService>(type: AsyncService),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              'async boom',
+            ),
+          ),
+        );
+
+        final recovered = await genesisReadProviderAsync<AsyncService>(
+          type: AsyncService,
+        );
+        expect(recovered.tag, 'recovered');
+        expect(attempts, 3);
+        expect(
+          logs.where(
+            (record) =>
+                record.level == Level.SEVERE &&
+                record.message.contains(
+                  '> Genesis provider :app:_provideAsyncService FAILED after ',
+                ),
+          ),
+          hasLength(2),
+        );
+      },
+    );
+
+    test(
+      'genesisReadProvider strictly rejects async providers before and after resolution',
+      () async {
+        genesisRegisterAsyncProvider<AsyncService>(
+          () async => AsyncService('ready'),
+          type: AsyncService,
+        );
+
+        expect(
+          () => genesisReadProvider<AsyncService>(type: AsyncService),
+          throwsA(isA<GenesisAsyncProviderException>()),
+        );
+
+        final resolved = await genesisReadProviderAsync<AsyncService>(
+          type: AsyncService,
+        );
+        expect(resolved.tag, 'ready');
+
+        expect(
+          () => genesisReadProvider<AsyncService>(type: AsyncService),
+          throwsA(isA<GenesisAsyncProviderException>()),
+        );
+      },
+    );
+
+    test(
+      'genesisReadProviderAsync uniformly reads sync providers, async providers, and task outputs',
+      () async {
+        genesisRegisterProvider<LazyOptions>(
+          LazyOptions.new,
+          type: LazyOptions,
+        );
+        genesisRegisterAsyncProvider<AsyncService>(
+          () async => AsyncService('async'),
+          type: AsyncService,
+        );
+        final dio = DioReady();
+        genesisRegisterTaskOutput<DioReady>(dio, type: DioReady);
+
+        final syncValue = await genesisReadProviderAsync<LazyOptions>(
+          type: LazyOptions,
+        );
+        final asyncValue = await genesisReadProviderAsync<AsyncService>(
+          type: AsyncService,
+        );
+        final taskOutput = await genesisReadProviderAsync<DioReady>(
+          type: DioReady,
+        );
+
+        expect(syncValue, isA<LazyOptions>());
+        expect(asyncValue.tag, 'async');
+        expect(identical(taskOutput, dio), isTrue);
+      },
+    );
+
+    test('detects circular async provider dependencies at runtime', () async {
+      genesisRegisterAsyncProvider<AsyncCycleA>(
+        () async => AsyncCycleA(
+          await genesisReadProviderAsync<AsyncCycleB>(type: AsyncCycleB),
+        ),
+        type: AsyncCycleA,
+      );
+      genesisRegisterAsyncProvider<AsyncCycleB>(
+        () async => AsyncCycleB(
+          await genesisReadProviderAsync<AsyncCycleA>(type: AsyncCycleA),
+        ),
+        type: AsyncCycleB,
+      );
+
+      await expectLater(
+        genesisReadProviderAsync<AsyncCycleA>(type: AsyncCycleA),
+        throwsA(isA<GenesisDependencyCycleException>()),
+      );
+    });
+
+    test(
+      'discards stale in-flight async provider result and disposes late disposable after reset',
+      () async {
+        final events = <String>[];
+        final completer = Completer<AsyncDisposableOptions>();
+        genesisRegisterAsyncProvider<AsyncDisposableOptions>(
+          () => completer.future,
+          type: AsyncDisposableOptions,
+          label: ':app:_provideDisposable',
+        );
+
+        final pending = genesisReadProviderAsync<AsyncDisposableOptions>(
+          type: AsyncDisposableOptions,
+        );
+
+        await genesisResetForTest();
+
+        completer.complete(AsyncDisposableOptions(events));
+        await pending;
+        await Future<void>.delayed(Duration.zero);
+
+        expect(events, <String>['dispose start', 'dispose end']);
+      },
+    );
+
+    test('rejects async provider with eager: true', () async {
+      genesisRegisterPackageTasks(
+        packageId: 'app',
+        tasks: const <GenesisTaskDescriptor>[],
+        providers: <GenesisProviderDescriptor>[
+          _provider(
+            id: 'app::provider::asyncEager',
+            packageId: 'app',
+            provides: const <Type>[AsyncService],
+            eager: true,
+            isAsync: true,
+          ),
+        ],
+      );
+
+      await expectLater(
+        genesisRunConfigure(packageId: 'app'),
+        throwsA(
+          isA<GenesisDependencyException>().having(
+            (error) => error.message,
+            'message',
+            contains('must not be eager'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'rejects sync provider depending directly or transitively on active async provider',
+      () async {
+        genesisRegisterPackageTasks(
+          packageId: 'app',
+          tasks: const <GenesisTaskDescriptor>[],
+          providers: <GenesisProviderDescriptor>[
+            _provider(
+              id: 'app::provider::asyncLeaf',
+              packageId: 'app',
+              provides: const <Type>[AsyncService],
+              isAsync: true,
+            ),
+            _provider(
+              id: 'app::provider::syncMid',
+              packageId: 'app',
+              provides: const <Type>[LazyOptions],
+            ),
+            _provider(
+              id: 'app::provider::syncTop',
+              packageId: 'app',
+              provides: const <Type>[DemoOptions],
+            ),
+          ],
+        );
+        genesisRegisterPackageManifest(
+          const GenesisPackageManifest(
+            packageId: 'app',
+            providers: <GenesisProviderManifest>[
+              GenesisProviderManifest(
+                id: 'app::provider::asyncLeaf',
+                packageId: 'app',
+                methodName: '_asyncLeaf',
+                provides: AsyncService,
+                isAsync: true,
+              ),
+              GenesisProviderManifest(
+                id: 'app::provider::syncMid',
+                packageId: 'app',
+                methodName: '_syncMid',
+                provides: LazyOptions,
+                requires: <Type>[AsyncService],
+              ),
+              GenesisProviderManifest(
+                id: 'app::provider::syncTop',
+                packageId: 'app',
+                methodName: '_syncTop',
+                provides: DemoOptions,
+                requires: <Type>[LazyOptions],
+              ),
+            ],
+          ),
+        );
+
+        await expectLater(
+          genesisRunConfigure(packageId: 'app'),
+          throwsA(
+            isA<GenesisAsyncProviderException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('AsyncService'),
+                contains('app::provider::syncMid'),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'supports mutually exclusive conditional providers mixing web async and native sync',
+      () async {
+        final events = <String>[];
+        genesisRegisterPackageTasks(
+          packageId: 'app',
+          tasks: const <GenesisTaskDescriptor>[],
+          providers: <GenesisProviderDescriptor>[
+            _provider(
+              id: 'app::provider::webService',
+              packageId: 'app',
+              provides: const <Type>[AsyncService],
+              isAsync: true,
+              condition: const GenesisCondition(
+                platforms: <GenesisPlatform>[GenesisPlatform.web],
+              ),
+              register: () {
+                events.add('register web');
+                genesisRegisterAsyncProvider<AsyncService>(
+                  () async => AsyncService('web'),
+                  type: AsyncService,
+                );
+              },
+            ),
+            _provider(
+              id: 'app::provider::nativeService',
+              packageId: 'app',
+              provides: const <Type>[AsyncService],
+              condition: const GenesisCondition(
+                platforms: <GenesisPlatform>[
+                  GenesisPlatform.android,
+                  GenesisPlatform.ios,
+                ],
+              ),
+              register: () {
+                events.add('register native');
+                genesisRegisterProvider<AsyncService>(
+                  () => AsyncService('native'),
+                  type: AsyncService,
+                );
+              },
+            ),
+          ],
+        );
+
+        final webPlan = genesisDescribePlan(
+          packageId: 'app',
+          environment: const GenesisRuntimeEnvironment(
+            platform: GenesisPlatform.web,
+            buildMode: GenesisBuildMode.debug,
+          ),
+        );
+        expect(webPlan.providers.single.id, 'app::provider::webService');
+        expect(webPlan.providers.single.isAsync, isTrue);
+
+        final webReport = await genesisRunConfigure(
+          packageId: 'app',
+          environment: const GenesisRuntimeEnvironment(
+            platform: GenesisPlatform.web,
+            buildMode: GenesisBuildMode.debug,
+          ),
+        );
+        expect(webReport.providers.single.isAsync, isTrue);
+        expect(events, <String>['register web']);
+        expect(
+          (await genesisReadProviderAsync<AsyncService>(
+            type: AsyncService,
+          )).tag,
+          'web',
+        );
+
+        await genesisResetForTest();
+        events.clear();
+
+        genesisRegisterPackageTasks(
+          packageId: 'app',
+          tasks: const <GenesisTaskDescriptor>[],
+          providers: <GenesisProviderDescriptor>[
+            _provider(
+              id: 'app::provider::webService',
+              packageId: 'app',
+              provides: const <Type>[AsyncService],
+              isAsync: true,
+              condition: const GenesisCondition(
+                platforms: <GenesisPlatform>[GenesisPlatform.web],
+              ),
+              register: () {
+                events.add('register web');
+                genesisRegisterAsyncProvider<AsyncService>(
+                  () async => AsyncService('web'),
+                  type: AsyncService,
+                );
+              },
+            ),
+            _provider(
+              id: 'app::provider::nativeService',
+              packageId: 'app',
+              provides: const <Type>[AsyncService],
+              condition: const GenesisCondition(
+                platforms: <GenesisPlatform>[
+                  GenesisPlatform.android,
+                  GenesisPlatform.ios,
+                ],
+              ),
+              register: () {
+                events.add('register native');
+                genesisRegisterProvider<AsyncService>(
+                  () => AsyncService('native'),
+                  type: AsyncService,
+                );
+              },
+            ),
+          ],
+        );
+
+        final androidReport = await genesisRunConfigure(
+          packageId: 'app',
+          environment: const GenesisRuntimeEnvironment(
+            platform: GenesisPlatform.android,
+            buildMode: GenesisBuildMode.debug,
+          ),
+        );
+        expect(androidReport.providers.single.isAsync, isFalse);
+        expect(events, <String>['register native']);
+        expect(
+          genesisReadProvider<AsyncService>(type: AsyncService).tag,
+          'native',
+        );
+      },
+    );
+
+    test(
+      'requires on async provider preserves transitive task ordering without materializing provider',
+      () async {
+        final events = <String>[];
+        genesisRegisterPackageTasks(
+          packageId: 'app',
+          tasks: <GenesisTaskDescriptor>[
+            _task(
+              id: 'app::configure::dio',
+              packageId: 'app',
+              phaseName: 'configure',
+              output: DioReady,
+              outputFactory: DioReady.new,
+              events: events,
+            ),
+            _task(
+              id: 'app::configure::consumer',
+              packageId: 'app',
+              phaseName: 'configure',
+              requires: const <Type>[AsyncService],
+              events: events,
+            ),
+          ],
+          providers: <GenesisProviderDescriptor>[
+            _provider(
+              id: 'app::provider::asyncService',
+              packageId: 'app',
+              provides: const <Type>[AsyncService],
+              isAsync: true,
+              register: () {
+                genesisRegisterAsyncProvider<AsyncService>(() async {
+                  events.add('create AsyncService');
+                  return AsyncService('lazy');
+                }, type: AsyncService);
+              },
+            ),
+          ],
+        );
+        genesisRegisterPackageManifest(
+          const GenesisPackageManifest(
+            packageId: 'app',
+            providers: <GenesisProviderManifest>[
+              GenesisProviderManifest(
+                id: 'app::provider::asyncService',
+                packageId: 'app',
+                methodName: '_asyncService',
+                provides: AsyncService,
+                requires: <Type>[DioReady],
+                isAsync: true,
+              ),
+            ],
+          ),
+        );
+
+        await genesisRunConfigure(packageId: 'app');
+
+        expect(events, <String>[
+          'app::configure::dio',
+          'app::configure::consumer',
+        ]);
+      },
+    );
   });
 }
 
@@ -1548,6 +2066,8 @@ GenesisProviderDescriptor _provider({
   String? methodName,
   List<String>? events,
   bool eager = false,
+  bool isAsync = false,
+  GenesisCondition condition = const GenesisCondition(),
   GenesisProviderRegistrar? register,
 }) {
   return GenesisProviderDescriptor(
@@ -1556,6 +2076,8 @@ GenesisProviderDescriptor _provider({
     methodName: methodName,
     provides: provides.single,
     eager: eager,
+    isAsync: isAsync,
+    condition: condition,
     register: () {
       events?.add(id);
       register?.call();
@@ -1679,4 +2201,22 @@ final class FeatureOptions {
   const FeatureOptions(this.dio);
 
   final DioReady dio;
+}
+
+final class AsyncService {
+  const AsyncService(this.tag);
+
+  final String tag;
+}
+
+final class AsyncCycleA {
+  const AsyncCycleA(this.b);
+
+  final AsyncCycleB b;
+}
+
+final class AsyncCycleB {
+  const AsyncCycleB(this.a);
+
+  final AsyncCycleA a;
 }

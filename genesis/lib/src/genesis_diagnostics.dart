@@ -13,6 +13,7 @@ GenesisPlan genesisDescribePlan({
   );
   final providers =
       _collectProviders(packageIds)
+          .where((provider) => environment!.allows(provider.condition))
           .map(
             (provider) => GenesisPlanProvider(
               id: provider.id,
@@ -20,6 +21,8 @@ GenesisPlan genesisDescribePlan({
               methodName: provider.displayName,
               provides: provider.provides,
               eager: provider.eager,
+              isAsync: provider.isAsync,
+              condition: provider.condition,
               requires:
                   _providerManifestFor(provider)?.requires ?? const <Type>[],
             ),

@@ -81,6 +81,8 @@ class GenesisProviderManifest {
     required this.provides,
     this.requires = const <Type>[],
     this.eager = false,
+    this.isAsync = false,
+    this.condition = const GenesisCondition(),
   });
 
   final String id;
@@ -89,6 +91,8 @@ class GenesisProviderManifest {
   final Type provides;
   final List<Type> requires;
   final bool eager;
+  final bool isAsync;
+  final GenesisCondition condition;
 }
 
 class GenesisTaskManifest {
@@ -174,6 +178,8 @@ class GenesisPlanProvider {
     required this.provides,
     this.requires = const <Type>[],
     this.eager = false,
+    this.isAsync = false,
+    this.condition = const GenesisCondition(),
   });
 
   final String id;
@@ -182,6 +188,8 @@ class GenesisPlanProvider {
   final Type provides;
   final List<Type> requires;
   final bool eager;
+  final bool isAsync;
+  final GenesisCondition condition;
 }
 
 class GenesisPlanBatch {
@@ -238,6 +246,7 @@ class GenesisProviderRunReport {
     required this.registered,
     required this.constructed,
     required this.elapsed,
+    this.isAsync = false,
   });
 
   final String id;
@@ -245,6 +254,7 @@ class GenesisProviderRunReport {
   final String methodName;
   final Type provides;
   final bool eager;
+  final bool isAsync;
   final bool registered;
   final bool constructed;
   final Duration elapsed;
@@ -256,6 +266,7 @@ class GenesisProviderRunReport {
       'method_name': methodName,
       'provides': provides.toString(),
       'eager': eager,
+      'async': isAsync,
       'registered': registered,
       'constructed': constructed,
       'elapsed_ms': elapsed.inMilliseconds,
@@ -420,6 +431,20 @@ class GenesisMissingProviderException extends GenesisDependencyException {
       );
 }
 
+class GenesisAsyncProviderException extends GenesisDependencyException {
+  GenesisAsyncProviderException({required Type type, String? consumerId})
+    : super(
+        consumerId == null
+            ? '$type is provided by an async @GenesisProvider. '
+                  'Read it with genesisReadProviderAsync<$type>() instead of '
+                  'genesisReadProvider<$type>().'
+            : 'Sync Genesis provider $consumerId requires $type, '
+                  'which is provided by an async @GenesisProvider. '
+                  'Return Future<...> from $consumerId to consume async '
+                  'providers.',
+      );
+}
+
 class GenesisDependencyCycleException extends GenesisDependencyException {
   GenesisDependencyCycleException({
     required String packageId,
@@ -539,6 +564,8 @@ class GenesisProviderDescriptor {
     required this.register,
     this.methodName,
     this.eager = false,
+    this.isAsync = false,
+    this.condition = const GenesisCondition(),
   });
 
   final String id;
@@ -547,6 +574,8 @@ class GenesisProviderDescriptor {
   final GenesisProviderRegistrar register;
   final String? methodName;
   final bool eager;
+  final bool isAsync;
+  final GenesisCondition condition;
 
   String get displayName => methodName ?? id;
 }
